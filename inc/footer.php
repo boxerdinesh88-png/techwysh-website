@@ -1,0 +1,364 @@
+</main>
+        <!-- Main Content Section -->
+
+<!-- F start -->
+
+
+<footer>
+
+
+            <div class="footer">
+
+
+                <div class="container">
+
+
+                    <!-- Prefooter Section -->
+
+
+                    <div class="row pre-footer">
+
+
+                        <div class="col-md-4">
+
+
+                            <div class="contact-box">
+
+
+                                <i class="fa fa-map-marker" aria-hidden="true"></i>
+
+
+                                <div class="contact-details">
+
+
+                                    <h4 class="pre-footer-title">REG OFFICE</h4>
+
+
+                                    <p>RTG-70, Shipra Royal Tower Market <BR>Shipra Mall Road <BR>Indirapuram, Ghaziabad <BR>Uttar Pradesh – 201014
+
+                                        </p>
+
+
+                                </div>
+
+
+                            </div>
+
+
+                        </div>
+
+
+
+
+
+                        <div class="col-md-4">
+
+
+                            <div class="contact-box">
+
+
+                                <i class="fa fa-map-marker" aria-hidden="true"></i>
+
+
+                                <div class="contact-details">
+
+
+                                    <h4 class="pre-footer-title">BASE</h4>
+
+
+                                    <p>Uttarlai Bridge <BR>Near Ramdev Hotel <BR>Barmer, Rajasthan 344001<BR><BR></p>
+
+
+                                </div>
+
+
+                            </div>
+
+
+                        </div>
+
+
+
+
+
+                        <div class="col-md-4">
+
+
+                            <div class="contact-box">
+
+
+                                <i class="fa fa-map-marker" aria-hidden="true"></i>
+
+
+                                <div class="contact-details">
+
+
+                                    <h4 class="pre-footer-title">UAE OFFICE:</h4>
+
+
+                                    <p>11-0, Stadium Point<Br>Al Hebiah Fourth <Br>Dubai<BR><BR></p>
+
+
+                                </div>
+
+
+                            </div>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- Prefooter Section -->
+
+
+
+
+
+                    <!-- Footer widgets -->
+
+
+                    <div class="row widgets">
+
+
+                        <div class="col-md-4 col-sm-6">
+
+
+                            <div class="about-txt widget">
+
+
+                                <img src="images/logo.png" alt="logo" />
+
+
+
+
+
+                                <p>Techwysh Energy Pvt. Ltd. formed in the year 2013 as Techwysh Services & Solutions 
+
+
+as an Oil & Gas service Provider Company. It is having its office registered in Delhi, 
+
+
+India. Techwysh is serving in the field of oil & gas industry operations viz. </p>
+
+
+
+
+
+                              
+
+
+                            </div>
+
+
+                        </div>
+
+
+                        <div class="col-md-2 col-sm-6">
+
+
+                            <div class="quick-links widget">
+
+
+                                <h2 class="widget-title">QUICK LINKS</h2>
+
+
+                                <ul>
+
+
+                                    <li><a href="index.html">Home</a></li>
+
+
+                                    <li><a href="techwysh.html">About Us</a></li>
+                                    <li><a href="products.html">Products</a></li>
+                                    <li><a href="careers.php">Careers</a></li>
+                                    <li><a href="blog.php">Blog</a></li>
+
+
+                                    <li><a href="contact.html">Contact</a></li>
+
+
+                                    <li><a href="hse-policy.html">HSE Policy</a></li>
+
+
+                                    
+
+
+                                </ul>
+
+
+                            </div>
+
+
+                        </div>
+
+
+
+
+
+                        <div class="spacer-50 visible-sm"></div>
+
+
+
+
+
+                        <div class="col-md-3 col-sm-6">
+
+
+                            <div class="our-services widget">
+
+
+                                <h2 class="widget-title">OUR SERVICES</h2>
+
+
+                                <ul>
+
+<li><a href="drilling-workover-operations.html"> Drilling & Workover Operations</a> </li>
+                                    <li><a href="well-testing-flow-back-services.html"> Well Testing &#038; Flow back Services </a> </li>
+
+
+									<li><a href="manpower-services.html"> Manpower Services </a></li>
+
+
+									<li><a href="slickline-services.html"> Slickline Services </a> </li>
+
+
+									
+
+
+                                    
+
+
+                                </ul>
+
+
+                            </div>
+
+
+                        </div>
+
+
+                       <div class="col-md-3 col-sm-6">
+
+
+                            <div class="our-services widget">
+
+
+                                <h2 class="widget-title">OUR SERVICES</h2>
+
+
+                                <ul>
+
+<li><a href="top-site-mechanical-construction.html"> Top Site Mechanical Construction </a> </li>
+                                    <li><a href="wellhead-maintenance-services.html"> Wellhead Maintenance Services </a> </li>
+
+
+									<li><a href="https://www.techwyshchem.com" target="_new"> Chemical Supplies </a> </li>
+
+
+									<li><a href="miscellaneous-oilfield-support.html"> Miscellaneous Oilfield support </a> </li>
+
+
+                                </ul>
+
+
+                            </div>
+
+
+                    </div>
+
+
+                    
+
+
+                </div>
+
+
+            </div>
+
+
+            <!-- Copyright -->
+
+
+            <div class="copyright">
+
+
+                <div class="container">
+
+
+                    <div class="row copyright-bar">
+
+
+                        <div class="col-md-6">
+
+
+                            <p>© 2026 Techwysh Energy Pvt. Ltd. | All rights reserved.</p>
+
+
+                        </div>
+
+
+                        <div class="col-md-6 text-right">
+
+
+                            <p><a href="hse-policy.html">HSE Policy</a> <span> | </span> Vikas Web Solutions</p>
+
+
+
+
+
+                        </div>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+            <!-- Copyright -->
+
+
+        </footer>
+
+
+<!-- F end -->
+
+
+        <!-- back-to-top link -->
+        <a href="#0" class="cd-top"> Top </a>
+
+    </div>
+
+
+    <!-- Jquery Library -->
+    <script src="js/jquery.min.js"></script>
+
+    <!-- Bootstrap core JavaScript -->
+    <script src="js/bootstrap.min.js"></script>
+
+    <!-- Counter JS -->
+    <script src="js/waypoints.min.js"></script>
+    <script src="js/jquery.counterup.min.js"></script>
+
+    <!-- Back to top -->
+    <script src="js/back-to-top.js"></script>
+
+    <!-- Form Validation -->
+    <script src="js/validate.js"></script>
+
+    <!-- Subscribe Form JS -->
+    <script src="js/subscribe.js"></script>
+
+    <!-- Main JS -->
+    <script src="js/main.js"></script>
+    <script src="js/pro.js"></script>
+
+</body>
+
+</html>

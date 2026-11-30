@@ -62,6 +62,16 @@
         Array.prototype.forEach.call(counters, function (el) { co.observe(el); });
     }
 
+    // Careers form: show the chosen CV's name in the upload box.
+    Array.prototype.forEach.call(document.querySelectorAll(".file-drop input[type=file]"), function (input) {
+        var box = input.parentElement, label = box.querySelector(".file-name"), empty = label.textContent;
+        input.addEventListener("change", function () {
+            var f = input.files && input.files[0];
+            label.textContent = f ? f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)" : empty;
+            box.classList.toggle("has-file", !!f);
+        });
+    });
+
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;
 

@@ -1,71 +1,33 @@
 <?php
-error_reporting(0);
-/*
- * ------------------------------------
- * Registration Form Configuration
- * ------------------------------------
- */
- 
-$to    = "test@surjithctly.in"; // <--- Your email ID here
+// Contact form (contact.html, sent by js/contact.js): validates and saves the message for the admin panel.
+// js/contact.js treats the exact reply "success" as OK and anything else as an error.
+require dirname(__DIR__) . '/inc/store.php';
+security_headers();
+header('Content-Type: text/plain; charset=utf-8');
 
-$server_email = 'webmaster@web3canvas.com';  // Your server email to authenticate outgoing emails. eg: name@yourdomain.com
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit('Method not allowed'); }
+if (field('website') !== '') exit('success'); // hidden honeypot field: bots fill it, people never see it
 
-/*
- * ------------------------------------
- * END CONFIGURATION
- * ------------------------------------
- */
- 
-$name     = $_POST["First_Name"];
-$email    = $_POST["Email"];
-$website  = (isset($_SERVER['HTTPS']) ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
-$website = dirname($website);
-$website = dirname($website);
-
-if (isset($email) && isset($name)) {
-
-	$subject  = "New Pre-Order from : $name"; // <--- Contact for Subject here.
- 
-	$msg      = 'Hello Admin, <br/> <br/> Here are the pre-order details:';
-	$msg     .= ' <br/> <br/> <table border="1" cellpadding="6" cellspacing="0" style="border: 1px solid  #eeeeee;">';
-	foreach ($_POST as $label => $value) {
-	    $msg .= "<tr><td width='100'>". ucfirst($label) . "</td><td width='300'>" . $value . " </tr>";
-	}
-	$msg      .= " </table> <br> --- <br>This e-mail was sent from $website";
- 
-/*
- * ------------------------------------
- * Send Mail via PHP Mailer
- * ------------------------------------
- */
-
-date_default_timezone_set('Etc/UTC');
-
-require 'phpmailer/PHPMailerAutoload.php';
-//Create a new PHPMailer instance
-$mail = new PHPMailer;
-//Set who the message is to be sent from
-$mail->setFrom($server_email, $name);
-//Set an alternative reply-to address
-$mail->addReplyTo($email, $name);
-//Set who the message is to be sent to
-$mail->addAddress($to);
-//Set the HTML True
-$mail->isHTML(true);
-
-$mail->Subject = $subject;
-$mail->Body = $msg;
-
-//send the message, check for errors
-if (!$mail->send()) {
-    echo "Mailer Error: " . $mail->ErrorInfo;
-} else {
-    echo "success";
+$m = array(
+    'name'    => field('name', 100),
+    'email'   => field('email', 150),
+    'phone'   => field('phone', 30),
+    'message' => field('message', 4000),
+);
+if ($m['name'] === '' || !filter_var($m['email'], FILTER_VALIDATE_EMAIL)
+    || !preg_match('/^[0-9+()\-\s]{7,20}$/', $m['phone']) || mb_strlen($m['message'], 'UTF-8') < 10) {
+    http_response_code(422);
+    exit('Please fill in all fields correctly.');
 }
+if (rate_limited('contact', 10, 3600)) { http_response_code(429); exit('Too many messages, please try again later.'); }
 
-
-} // END isset
-
- 
-
-?>
+try {
+    store('messages', function ($d) use ($m) {
+        array_unshift($d, $m + array('id' => new_id(), 'created' => time(), 'status' => 'new'));
+        return $d;
+    });
+} catch (Exception $e) {
+    http_response_code(500);
+    exit('Could not save your message, please email us instead.');
+}
+echo 'success';

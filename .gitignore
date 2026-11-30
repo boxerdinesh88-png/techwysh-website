@@ -1,3 +1,9 @@
 .claude/
 Thumbs.db
 .DS_Store
+
+# Live site data (applications, CVs, messages, admin password) - never commit
+data/*
+!data/.htaccess
+uploads/blog/*
+techwysh-infinityfree.zip
