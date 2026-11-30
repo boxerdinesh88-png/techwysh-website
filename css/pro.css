@@ -512,3 +512,11 @@ section.home-figures { position: relative; z-index: 5; padding: 0; margin-top: -
     .apply-form .form-row { grid-template-columns: 1fr; }
     .apply-card { padding: 24px 20px; }
 }
+
+/* ---------- Home: latest blog posts (index.html) ---------- */
+.home-blog { padding: 90px 0 100px; background: #f5f7fb; }
+.home-blog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.home-blog-head .prod-head h2 { margin-bottom: 0; }
+.home-blog .blog-grid { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 991px) { .home-blog .blog-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .home-blog { padding: 60px 0 70px; } .home-blog .blog-grid { grid-template-columns: 1fr; } }

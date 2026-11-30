@@ -72,6 +72,51 @@
         });
     });
 
+    // Home page: latest 3 blog posts. Without PHP (e.g. GitHub Pages) or posts, the section stays hidden.
+    var homeBlog = document.querySelector(".home-blog");
+    if (homeBlog && window.fetch) {
+        fetch("php/latest-posts.php", { headers: { Accept: "application/json" } })
+            .then(function (r) { return r.ok ? r.json() : []; })
+            .then(function (posts) {
+                if (!Array.isArray(posts) || !posts.length) return;
+                var grid = homeBlog.querySelector(".blog-grid");
+                var el = function (tag, cls, text) {
+                    var n = document.createElement(tag);
+                    if (cls) n.className = cls;
+                    if (text) n.textContent = text; // text only: never inject HTML from data
+                    return n;
+                };
+                posts.forEach(function (p) {
+                    var card = el("article", "blog-card");
+                    var media = el("a", "blog-media");
+                    media.href = p.url;
+                    media.tabIndex = -1;
+                    var img = el("img");
+                    img.alt = "";
+                    img.loading = "lazy";
+                    if (p.image) { img.src = p.image; media.appendChild(img); }
+                    else { img.src = "images/logo.png"; var ph = el("span", "blog-media-empty"); ph.appendChild(img); media.appendChild(ph); }
+                    var text = el("div", "blog-text");
+                    var time = el("time", "", p.date);
+                    time.dateTime = p.iso;
+                    var h3 = el("h3"), link = el("a", "", p.title);
+                    link.href = p.url;
+                    h3.appendChild(link);
+                    text.appendChild(time);
+                    text.appendChild(h3);
+                    if (p.excerpt) text.appendChild(el("p", "", p.excerpt));
+                    var more = el("span", "blog-more", "Read more ");
+                    more.appendChild(el("i", "fa fa-arrow-right"));
+                    text.appendChild(more);
+                    card.appendChild(media);
+                    card.appendChild(text);
+                    grid.appendChild(card);
+                });
+                homeBlog.hidden = false;
+            })
+            .catch(function () { /* no PHP here: keep the section hidden */ });
+    }
+
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;
 
