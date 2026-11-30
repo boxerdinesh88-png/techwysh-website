@@ -40,6 +40,28 @@
         track.style.animationDuration = setWidth / 45 + "s"; // ~45px per second
     });
 
+    // Home figures: count up once when the panel scrolls into view.
+    var counters = document.querySelectorAll("[data-count]");
+    var calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (counters.length && "IntersectionObserver" in window && !calm) {
+        var runCount = function (el) {
+            var end = +el.getAttribute("data-count"), plain = el.hasAttribute("data-plain");
+            var start = plain ? end - 13 : 0, t0 = null;
+            var fmt = function (n) { return plain ? String(n) : n.toLocaleString("en-US"); };
+            var step = function (t) {
+                if (!t0) t0 = t;
+                var p = Math.min((t - t0) / 1600, 1), eased = 1 - Math.pow(1 - p, 3);
+                el.textContent = fmt(Math.round(start + (end - start) * eased));
+                if (p < 1) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        };
+        var co = new IntersectionObserver(function (entries) {
+            entries.forEach(function (e) { if (e.isIntersecting) { runCount(e.target); co.unobserve(e.target); } });
+        }, { threshold: 0.6 });
+        Array.prototype.forEach.call(counters, function (el) { co.observe(el); });
+    }
+
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;
 
