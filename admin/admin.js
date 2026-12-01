@@ -49,6 +49,49 @@
         });
     });
 
+    // Year fields: type the year, or pick it from a calendar-style grid of 12 years.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-year-picker]"), function (input) {
+        var min = +input.getAttribute("data-min"), max = +input.getAttribute("data-max");
+        var pop = document.createElement("div");
+        pop.className = "year-pop";
+        pop.hidden = true;
+        input.parentNode.appendChild(pop);
+        var page; // last year shown on the current page
+        var draw = function () {
+            var first = page - 11, html = '<div class="year-pop-head"><button type="button" data-step="-12" aria-label="Earlier years"'
+                + (first <= min ? " disabled" : "") + '>&lsaquo;</button><span>' + Math.max(first, min) + " &ndash; " + page
+                + '</span><button type="button" data-step="12" aria-label="Later years"' + (page >= max ? " disabled" : "") + ">&rsaquo;</button></div><div class=\"year-grid\">";
+            for (var y = first; y <= page; y++) {
+                var off = y < min || y > max;
+                html += '<button type="button" data-year="' + y + '"' + (off ? " disabled" : "")
+                    + (String(y) === input.value ? ' class="is-picked"' : "") + ">" + y + "</button>";
+            }
+            pop.innerHTML = html + "</div>";
+        };
+        var open = function () {
+            var v = +input.value;
+            page = Math.min(max, v >= min && v <= max ? v + (max - v) % 12 : max); // keep the typed year on screen
+            draw();
+            pop.hidden = false;
+        };
+        input.addEventListener("focus", open);
+        input.addEventListener("click", open);
+        input.addEventListener("input", function () {
+            input.value = input.value.replace(/\D/g, "").slice(0, 4); // typing: digits only
+            if (input.value.length === 4 && !pop.hidden) open();
+        });
+        input.addEventListener("keydown", function (e) { if (e.key === "Escape" || e.key === "Tab") pop.hidden = true; });
+        pop.addEventListener("mousedown", function (e) { e.preventDefault(); }); // keep focus in the input
+        pop.addEventListener("click", function (e) {
+            var b = e.target.closest("button");
+            if (!b || b.disabled) return;
+            if (b.hasAttribute("data-step")) { page = Math.min(max, Math.max(min + 11, page + +b.getAttribute("data-step"))); draw(); return; }
+            input.value = b.getAttribute("data-year");
+            pop.hidden = true;
+        });
+        document.addEventListener("click", function (e) { if (!input.parentNode.contains(e.target)) pop.hidden = true; });
+    });
+
     // Admin: username follows the name ("Aamir Ghazali" -> "aamir.ghazali") until HR types their own.
     // Same rule as emp_username_base() in inc/employees.php; the server adds a number if it is taken.
     Array.prototype.forEach.call(document.querySelectorAll("[data-username-from]"), function (user) {

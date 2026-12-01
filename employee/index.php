@@ -170,10 +170,10 @@ function input_for($key, $f, $value, $error)
             $in .= '</select>';
             break;
         case 'date': $in = '<input type="date"' . $attr . ' max="' . date('Y-m-d') . '" value="' . h($value) . '">'; break;
-        case 'year': // same range emp_validate() accepts
-            $in = '<select' . $attr . '><option value="">Select year</option>';
-            for ($y = (int)date('Y'); $y >= 1950; $y--) $in .= '<option' . ((string)$y === $value ? ' selected' : '') . '>' . $y . '</option>';
-            $in .= '</select>';
+        case 'year': // type it, or pick from the year calendar (admin/admin.js); same range emp_validate() accepts
+            $in = '<span class="year-field"><input type="text"' . $attr . ' inputmode="numeric" maxlength="4" placeholder="YYYY" autocomplete="off"'
+                . ' data-year-picker data-min="1950" data-max="' . date('Y') . '" value="' . h($value) . '">'
+                . '<i class="fa fa-calendar" aria-hidden="true"></i></span>';
             break;
         case 'email': $in = '<input type="email"' . $attr . ' maxlength="120" value="' . h($value) . '" autocomplete="email">'; break;
         case 'mobile': $in = '<input type="tel"' . $attr . ' maxlength="16" value="' . h($value) . '">'; break;
