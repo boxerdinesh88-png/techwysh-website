@@ -1,35 +1,14 @@
 <?php
-// Techwysh admin dashboard: applications, contact messages, job posts, blog posts, password.
+// Techwysh admin dashboard: applications, contact messages, job posts, blog posts, employee master forms, password.
 // Single admin account, created on the first visit to this page.
-require dirname(__DIR__) . '/inc/store.php';
-
-$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
-ini_set('session.use_strict_mode', '1');
-ini_set('session.use_only_cookies', '1');
-session_name('tw_admin');
-session_set_cookie_params(0, rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/') . '/', '', $https, true);
-session_start();
-
-security_headers("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-    . "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'");
-header('X-Robots-Tag: noindex, nofollow');
-header('Cache-Control: no-store');
+require dirname(__DIR__) . '/inc/session.php';
+require dirname(__DIR__) . '/inc/employees.php';
+secure_session_start('tw_admin');
 
 const IDLE_LIMIT = 1800; // sign out after 30 minutes without activity
 $APP_STATUS = array('new' => 'New', 'reviewed' => 'Reviewed', 'shortlisted' => 'Shortlisted', 'rejected' => 'Rejected');
 $MSG_STATUS = array('new' => 'New', 'replied' => 'Replied');
 
-if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = new_id() . new_id();
-
-function check_csrf()
-{
-    if (!isset($_POST['csrf']) || !is_string($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
-        http_response_code(400);
-        exit('Your session expired. Go back, reload the page and try again.');
-    }
-}
-function csrf_field() { return '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">'; }
 function go($view, $msg = '', $type = 'ok', $extra = '')
 {
     if ($msg !== '') $_SESSION['flash'] = array($type, $msg);
@@ -155,6 +134,33 @@ if (isset($_GET['export']) && in_array($_GET['export'], array('applications', 'm
     }
     exit;
 }
+if (isset($_GET['emp']) && (isset($_GET['doc']) || isset($_GET['get']))) {
+    $emp = emp_find((string)$_GET['emp']);
+    if (!$emp) { http_response_code(404); exit('Employee not found.'); }
+    try {
+        if (isset($_GET['doc'])) {
+            $names = emp_doc_filenames($emp);
+            foreach ($emp['docs'] as $d) {
+                if ($d['id'] === $_GET['doc']) send_download(emp_folder_name($emp) . ' - ' . $names[$d['id']], emp_read_doc($emp, $d));
+            }
+            http_response_code(404); exit('File not found.');
+        }
+        if ($_GET['get'] === 'form') send_download('Master Form - ' . emp_folder_name($emp) . '.docx', emp_master_docx($emp), EMP_DOCX_TYPE);
+        if ($_GET['get'] === 'print') { header('Content-Type: text/html; charset=utf-8'); echo emp_master_doc($emp); exit; }
+        if ($_GET['get'] === 'zip') {
+            $tmp = emp_build_zip($emp);
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="' . emp_folder_name($emp) . '.zip"');
+            header('Content-Length: ' . filesize($tmp));
+            readfile($tmp);
+            unlink($tmp);
+            exit;
+        }
+    } catch (RuntimeException $ex) {
+        go('employees', $ex->getMessage(), 'err', '&id=' . urlencode($emp['id']));
+    }
+    http_response_code(404); exit('Not found.');
+}
 
 // ---------- Signed in: actions ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -274,6 +280,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             delete_blog_image($image);
             go('blog', 'Post deleted.');
 
+        case 'emp_create':
+            $new = array('name' => field('name', 100), 'username' => strtolower(field('username', 30)), 'emp_code' => field('emp_code', 30),
+                         'department' => field('department', 80), 'designation' => field('designation', 80), 'doj' => field('doj', 10));
+            $pass = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
+            $err = '';
+            if ($new['name'] === '') $err = 'Employee name is required.';
+            elseif (!preg_match('/^[a-z0-9._-]{3,30}$/', $new['username'])) $err = 'Username: 3-30 lower-case letters, numbers or . _ -';
+            elseif (strlen($pass) < 8) $err = 'Password must be at least 8 characters.';
+            elseif ($new['doj'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $new['doj'])) $err = 'Date of joining is not valid.';
+            if ($err) { $_SESSION['form'] = $new; go('employees', $err, 'err'); }
+            $dupe = false;
+            store('employees', function ($d) use ($new, $pass, &$dupe) {
+                foreach ($d as $e) if ($e['username'] === $new['username']) { $dupe = true; return $d; }
+                array_unshift($d, $new + array('id' => new_id(), 'hash' => password_hash($pass, PASSWORD_DEFAULT), 'active' => true,
+                    'status' => 'pending', 'form' => '', 'docs' => array(), 'created' => time(), 'updated' => time()));
+                return $d;
+            });
+            if ($dupe) { $_SESSION['form'] = $new; go('employees', 'That username is already taken.', 'err'); }
+            go('employees', 'Login created for ' . $new['name'] . '. Share the username and password with them privately.');
+
+        case 'emp_office':
+            $office = array('name' => field('name', 100), 'emp_code' => field('emp_code', 30), 'department' => field('department', 80),
+                            'designation' => field('designation', 80), 'doj' => field('doj', 10));
+            if ($office['name'] === '' || ($office['doj'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $office['doj']))) {
+                go('employees', 'Name is required and the date must be valid.', 'err', '&id=' . urlencode($id));
+            }
+            emp_update($id, function ($e) use ($office) { return $office + $e; });
+            go('employees', 'Office details saved.', 'ok', '&id=' . urlencode($id));
+
+        case 'emp_password':
+            $new = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
+            if (strlen($new) < 8) go('employees', 'The new password must be at least 8 characters.', 'err', '&id=' . urlencode($id));
+            emp_update($id, function ($e) use ($new) { $e['hash'] = password_hash($new, PASSWORD_DEFAULT); return $e; });
+            go('employees', 'Password changed. Share it with the employee privately.', 'ok', '&id=' . urlencode($id));
+
+        case 'emp_toggle':
+            $e = emp_update($id, function ($e) { $e['active'] = empty($e['active']); return $e; });
+            go('employees', $e && $e['active'] ? 'Login enabled.' : 'Login disabled. The employee can no longer sign in.', 'ok', '&id=' . urlencode($id));
+
+        case 'emp_reopen':
+            emp_update($id, function ($e) { $e['status'] = 'draft'; unset($e['verified'], $e['verified_by']); return $e; });
+            go('employees', 'Form reopened. The employee can edit and submit it again.', 'ok', '&id=' . urlencode($id));
+
+        case 'emp_verify':
+            $by = field('verified_by', 80);
+            if ($by === '') go('employees', 'Enter who verified the documents.', 'err', '&id=' . urlencode($id));
+            emp_update($id, function ($e) use ($by) { $e['status'] = 'verified'; $e['verified'] = time(); $e['verified_by'] = $by; return $e; });
+            go('employees', 'Marked as verified.', 'ok', '&id=' . urlencode($id));
+
+        case 'emp_delete':
+            $emp = emp_find($id);
+            if ($emp) {
+                emp_delete_all_files($emp);
+                store('employees', function ($d) use ($id) {
+                    return array_values(array_filter($d, function ($e) use ($id) { return $e['id'] !== $id; }));
+                });
+            }
+            go('employees', $emp ? 'Employee, form and documents deleted.' : 'Employee not found.', $emp ? 'ok' : 'err');
+
         case 'password':
             $cur = isset($_POST['current']) ? (string)$_POST['current'] : '';
             $new = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
@@ -290,11 +355,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // ---------- Signed in: pages ----------
 $views = array('overview' => array('Dashboard', 'fa-th-large'), 'applications' => array('Applications', 'fa-file-text-o'),
                'messages' => array('Messages', 'fa-envelope-o'), 'jobs' => array('Job posts', 'fa-briefcase'),
-               'blog' => array('Blog posts', 'fa-pencil-square-o'), 'settings' => array('Settings', 'fa-cog'));
+               'blog' => array('Blog posts', 'fa-pencil-square-o'), 'employees' => array('Employees', 'fa-users'),
+               'settings' => array('Settings', 'fa-cog'));
 $view = isset($_GET['view']) && isset($views[$_GET['view']]) ? $_GET['view'] : 'overview';
-$apps = store('applications'); $msgs = store('messages'); $jobs = store('jobs'); $posts = store('posts');
+$apps = store('applications'); $msgs = store('messages'); $jobs = store('jobs'); $posts = store('posts'); $emps = emp_all();
 $count_new = function ($list) { return count(array_filter($list, function ($x) { return $x['status'] === 'new'; })); };
-$badges = array('applications' => $count_new($apps), 'messages' => $count_new($msgs));
+$badges = array('applications' => $count_new($apps), 'messages' => $count_new($msgs),
+                'employees' => count(array_filter($emps, function ($e) { return $e['status'] === 'submitted'; }))); // waiting for HR to verify
 $flash = isset($_SESSION['flash']) ? $_SESSION['flash'] : null; unset($_SESSION['flash']);
 $form = isset($_SESSION['form']) ? $_SESSION['form'] : null; unset($_SESSION['form']); // input kept after a failed save
 $edit_id = isset($_GET['edit']) ? (string)$_GET['edit'] : '';
@@ -550,6 +617,165 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                     </ul><?php endif; ?>
                 </section>
             </div>
+
+<?php elseif ($view === 'employees' && isset($_GET['id']) && ($emp = emp_find((string)$_GET['id']))):
+    $ef = emp_form($emp);
+    $ES = emp_statuses();
+    $names = emp_doc_filenames($emp);
+    $types = emp_doc_types();
+    $base = 'index.php?emp=' . urlencode($emp['id']);
+?>
+            <a href="index.php?view=employees" class="back-link"><i class="fa fa-arrow-left"></i> All employees</a>
+            <section class="card emp-head">
+                <div class="emp-id">
+                    <span class="emp-avatar"><?= h(strtoupper(substr(emp_name($emp, $ef), 0, 1))) ?></span>
+                    <div>
+                        <h2><?= h(emp_name($emp, $ef)) ?> <?= status_pill($emp['status'], $ES) ?><?= empty($emp['active']) ? ' <span class="pill pill-rejected">Login disabled</span>' : '' ?></h2>
+                        <p class="sub"><i class="fa fa-folder-o"></i> <?= h(emp_folder_name($emp, $ef)) ?> &middot; Username <b><?= h($emp['username']) ?></b>
+                            &middot; <?= !empty($emp['last_login']) ? 'Last sign-in ' . fmt_date($emp['last_login']) : 'Never signed in' ?>
+                            <?= !empty($emp['submitted']) ? ' &middot; Submitted ' . fmt_date($emp['submitted']) : '' ?></p>
+                    </div>
+                </div>
+                <div class="emp-actions">
+                    <a class="btn btn-primary" href="<?= $base ?>&amp;get=zip"><i class="fa fa-file-archive-o"></i> Download folder (ZIP)</a>
+                    <a class="btn btn-light" href="<?= $base ?>&amp;get=form"><i class="fa fa-file-word-o"></i> Master form (Word)</a>
+                    <a class="btn btn-light" href="<?= $base ?>&amp;get=print" target="_blank" rel="noopener"><i class="fa fa-print"></i> Print view</a>
+                </div>
+            </section>
+
+            <div class="emp-grid">
+                <section class="card form-tables">
+                    <div class="card-head"><h2>Personnel information</h2><?php if (!$ef): ?><span class="muted">Not filled yet</span><?php endif; ?></div>
+                    <?= emp_form_tables($emp, $ef) ?>
+                </section>
+                <div>
+                    <section class="card">
+                        <div class="card-head"><h2>Documents <span class="count"><?= count($emp['docs']) ?></span></h2></div>
+                        <?php if (!$emp['docs']): ?><p class="empty">No documents uploaded yet.</p><?php else: ?>
+                        <ul class="item-list">
+                            <?php foreach ($emp['docs'] as $d): ?>
+                            <li><span class="thumb"><i class="fa <?= $d['ext'] === 'pdf' ? 'fa-file-pdf-o' : 'fa-file-image-o' ?>"></i></span>
+                                <div><strong><?= h($names[$d['id']]) ?></strong><span><?= h($d['name']) ?> &middot; <?= max(1, round($d['size'] / 1024)) ?> KB</span></div>
+                                <a class="icon-btn" href="<?= $base ?>&amp;doc=<?= h($d['id']) ?>" title="Download"><i class="fa fa-download"></i></a></li>
+                            <?php endforeach; ?>
+                        </ul><?php endif; ?>
+                    </section>
+
+                    <?php if ($emp['status'] === 'submitted'): ?>
+                    <section class="card">
+                        <div class="card-head"><h2>Verify documents</h2></div>
+                        <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="emp_verify"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <label>Documents verified by<input name="verified_by" required maxlength="80" placeholder="HR name"></label>
+                            <button class="btn btn-primary" type="submit"><i class="fa fa-check"></i> Mark as verified</button></form>
+                    </section>
+                    <?php elseif ($emp['status'] === 'verified'): ?>
+                    <div class="note note-ok">Verified by <b><?= h($emp['verified_by']) ?></b> on <?= fmt_date($emp['verified']) ?>.</div>
+                    <?php endif; ?>
+
+                    <section class="card">
+                        <div class="card-head"><h2>Office details</h2></div>
+                        <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="emp_office"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <label>Name (as given to HR)<input name="name" required maxlength="100" value="<?= h($emp['name']) ?>"></label>
+                            <div class="row-2">
+                                <label>Employee ID<input name="emp_code" maxlength="30" value="<?= h($emp['emp_code']) ?>"></label>
+                                <label>Date of joining<input type="date" name="doj" value="<?= h($emp['doj']) ?>"></label>
+                            </div>
+                            <div class="row-2">
+                                <label>Department<input name="department" maxlength="80" value="<?= h($emp['department']) ?>"></label>
+                                <label>Designation<input name="designation" maxlength="80" value="<?= h($emp['designation']) ?>"></label>
+                            </div>
+                            <button class="btn btn-light" type="submit"><i class="fa fa-check"></i> Save office details</button></form>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head"><h2>Login &amp; access</h2></div>
+                        <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="action" value="emp_password"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <label>New password for <?= h($emp['username']) ?>
+                                <span class="input-with-btn"><input type="password" name="pass" id="emp-pass" required minlength="8" autocomplete="new-password">
+                                <button type="button" class="btn btn-light" data-gen-password="emp-pass">Generate</button></span></label>
+                            <button class="btn btn-light" type="submit"><i class="fa fa-key"></i> Change password</button></form>
+                        <div class="danger-zone">
+                            <?php if (in_array($emp['status'], array('submitted', 'verified'), true)): ?>
+                            <?= action_button('emp_reopen', $emp['id'], '<i class="fa fa-unlock"></i> Reopen form for edits', 'btn btn-light', 'Let the employee edit and resubmit the form?') ?>
+                            <?php endif; ?>
+                            <?= action_button('emp_toggle', $emp['id'], !empty($emp['active']) ? '<i class="fa fa-ban"></i> Disable login' : '<i class="fa fa-check"></i> Enable login', 'btn btn-light') ?>
+                            <?= action_button('emp_delete', $emp['id'], '<i class="fa fa-trash-o"></i> Delete employee', 'btn btn-danger', 'Delete this employee, their form and ALL documents permanently? This cannot be undone.') ?>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+<?php elseif ($view === 'employees'):
+    $ES = emp_statuses();
+    $q = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
+    $sf = isset($_GET['status']) && isset($ES[$_GET['status']]) ? $_GET['status'] : '';
+    $rows = array();
+    foreach ($emps as $e) {
+        $ef = emp_form($e);
+        if ($sf !== '' && $e['status'] !== $sf) continue;
+        if ($q !== '' && strpos(emp_search_text($e, $ef), strtolower($q)) === false) continue;
+        $rows[] = array($e, $ef);
+    }
+    $nf = $form ? $form : array('name' => '', 'username' => '', 'emp_code' => '', 'department' => '', 'designation' => '', 'doj' => '');
+    $qs = $q !== '' ? '&amp;q=' . urlencode($q) : '';
+?>
+            <?php if (!is_https() && !in_array($_SERVER['HTTP_HOST'], array('localhost', '127.0.0.1'), true) && strpos($_SERVER['HTTP_HOST'], 'localhost:') !== 0): ?>
+            <div class="note note-err"><b>Turn on HTTPS.</b> Employee details are sensitive. Enable the free SSL certificate in your hosting control panel and open this site with https://</div>
+            <?php endif; ?>
+            <details class="card add-emp"<?= (!$emps || $form) ? ' open' : '' ?>>
+                <summary><span><i class="fa fa-user-plus"></i> Create employee login</span><span class="muted">Employees sign in at <b>/employee/</b> to fill the master form</span></summary>
+                <form method="post" action="index.php?view=employees" class="form emp-create" autocomplete="off">
+                    <?= csrf_field() ?><input type="hidden" name="action" value="emp_create">
+                    <div class="row-3">
+                        <label>Employee name *<input name="name" required maxlength="100" value="<?= h($nf['name']) ?>"></label>
+                        <label>Username *<input name="username" required maxlength="30" pattern="[a-z0-9._\-]{3,30}" placeholder="e.g. aamir.g" value="<?= h($nf['username']) ?>"></label>
+                        <label>Password *<span class="input-with-btn"><input type="password" name="pass" id="new-emp-pass" required minlength="8" autocomplete="new-password">
+                            <button type="button" class="btn btn-light" data-gen-password="new-emp-pass">Generate</button></span></label>
+                    </div>
+                    <div class="row-4">
+                        <label>Employee ID<input name="emp_code" maxlength="30" value="<?= h($nf['emp_code']) ?>" placeholder="e.g. TW-064"></label>
+                        <label>Department<input name="department" maxlength="80" value="<?= h($nf['department']) ?>"></label>
+                        <label>Designation<input name="designation" maxlength="80" value="<?= h($nf['designation']) ?>"></label>
+                        <label>Date of joining<input type="date" name="doj" value="<?= h($nf['doj']) ?>"></label>
+                    </div>
+                    <button class="btn btn-primary" type="submit"><i class="fa fa-check"></i> Create login</button>
+                </form>
+            </details>
+
+            <section class="card">
+                <div class="toolbar">
+                    <div class="tabs">
+                        <a href="index.php?view=employees<?= $qs ?>" class="<?= $sf === '' ? 'is-active' : '' ?>">All <span><?= count($emps) ?></span></a>
+                        <?php foreach ($ES as $k => $label): ?>
+                        <a href="index.php?view=employees&amp;status=<?= $k ?><?= $qs ?>" class="<?= $sf === $k ? 'is-active' : '' ?>"><?= $label ?> <span><?= count(array_filter($emps, function ($e) use ($k) { return $e['status'] === $k; })) ?></span></a>
+                        <?php endforeach; ?>
+                    </div>
+                    <form method="get" action="index.php" class="tools">
+                        <input type="hidden" name="view" value="employees"><?php if ($sf !== ''): ?><input type="hidden" name="status" value="<?= h($sf) ?>"><?php endif; ?>
+                        <input type="search" name="q" class="search" value="<?= h($q) ?>" placeholder="Name, ID, mobile, Aadhaar, PAN, city..." aria-label="Search employees">
+                        <button class="btn btn-light" type="submit"><i class="fa fa-search"></i> Search</button>
+                    </form>
+                </div>
+                <?php if (!$rows): ?><p class="empty"><?= $q !== '' ? 'No employee matches "' . h($q) . '".' : 'No employees yet. Create a login above.' ?></p><?php else: ?>
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th>Employee</th><th>Employee ID</th><th>Department / Designation</th><th>Mobile</th><th>Documents</th><th>Status</th><th>Updated</th><th class="r"></th></tr></thead>
+                    <tbody>
+                    <?php foreach ($rows as $r): list($e, $ef) = $r; ?>
+                        <tr class="<?= $e['status'] === 'submitted' ? 'is-new' : '' ?>">
+                            <td><a class="row-link" href="index.php?view=employees&amp;id=<?= h($e['id']) ?>"><strong><?= h(emp_name($e, $ef)) ?></strong></a><div class="sub"><i class="fa fa-folder-o"></i> <?= h(emp_folder_name($e, $ef)) ?></div></td>
+                            <td><?= h($e['emp_code']) ?: '&mdash;' ?></td>
+                            <td><?= h($e['department']) ?: '&mdash;' ?><div class="sub"><?= h($e['designation']) ?></div></td>
+                            <td class="nowrap"><?= !empty($ef['mobile']) ? h($ef['mobile']) : '&mdash;' ?></td>
+                            <td><?= count($e['docs']) ?></td>
+                            <td><?= status_pill($e['status'], $ES) ?><?= empty($e['active']) ? '<div class="sub">Login disabled</div>' : '' ?></td>
+                            <td class="nowrap"><?= fmt_date($e['updated']) ?></td>
+                            <td class="r nowrap"><a class="icon-btn" href="index.php?view=employees&amp;id=<?= h($e['id']) ?>">Open <i class="fa fa-angle-right"></i></a>
+                                <a class="icon-btn" href="index.php?emp=<?= h($e['id']) ?>&amp;get=zip" title="Download folder (ZIP)"><i class="fa fa-download"></i></a></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table></div><?php endif; ?>
+            </section>
 
 <?php elseif ($view === 'settings'): ?>
             <div class="split">

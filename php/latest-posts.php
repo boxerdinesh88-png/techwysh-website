@@ -11,10 +11,11 @@ foreach (store('posts') as $p) { // newest first, as the admin saves them
     $out[] = array(
         'title'   => $p['title'],
         'url'     => 'blog.php?p=' . rawurlencode($p['slug']),
-        'excerpt' => $p['excerpt'],
+        'excerpt' => post_summary($p),
         'image'   => $p['image'],
-        'date'    => fmt_date($p['created']),
-        'iso'     => date('Y-m-d', $p['created']),
+        'day'     => date('d', $p['created']),
+        'month'   => date('M Y', $p['created']),
+        'read'    => reading_time($p['body']) . ' min read',
     );
     if (count($out) === 3) break;
 }

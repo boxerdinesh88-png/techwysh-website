@@ -7,6 +7,14 @@
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="description" content="<?= h($page_desc) ?>">
+    <?php if (!empty($page_og)): ?>
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="<?= h($page_og['title']) ?>">
+    <meta property="og:description" content="<?= h($page_desc) ?>">
+    <meta property="og:url" content="<?= h($page_og['url']) ?>">
+    <?php if ($page_og['image'] !== ''): ?><meta property="og:image" content="<?= h($page_og['image']) ?>"><?php endif; ?>
+    <meta name="twitter:card" content="summary_large_image">
+    <?php endif; ?>
 
 
     <!-- Page Title -->

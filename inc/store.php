@@ -120,6 +120,16 @@ function rich_text($text)
     return $out;
 }
 
+/** Card summary: the post's own excerpt, or the start of the article text. */
+function post_summary($p, $len = 150)
+{
+    if ($p['excerpt'] !== '') return $p['excerpt'];
+    $text = trim(preg_replace('/\s+/u', ' ', preg_replace('/^(## |- )/mu', '', $p['body'])));
+    return mb_strimwidth($text, 0, $len, '...', 'UTF-8');
+}
+
+function reading_time($body) { return max(1, (int)round(str_word_count(strip_tags($body)) / 200)); }
+
 function slugify($s)
 {
     $s = strtolower(trim(preg_replace('/[^A-Za-z0-9]+/', '-', $s), '-'));

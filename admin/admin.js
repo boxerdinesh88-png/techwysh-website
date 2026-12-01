@@ -33,6 +33,29 @@
         if (side && side.classList.contains("is-open") && !side.contains(e.target)) side.classList.remove("is-open");
     });
 
+    // Employee form: copy the present address into the permanent address.
+    var same = document.querySelector("[data-same-address]");
+    if (same) same.addEventListener("change", function () {
+        if (!same.checked) return;
+        ["address", "city", "state", "pin"].forEach(function (k) {
+            var from = document.getElementById("f-present_" + k), to = document.getElementById("f-perm_" + k);
+            if (from && to) to.value = from.value;
+        });
+    });
+
+    // Admin: fill a strong random password for a new employee login.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-gen-password]"), function (btn) {
+        btn.addEventListener("click", function () {
+            var input = document.getElementById(btn.getAttribute("data-gen-password"));
+            var chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", out = "", rnd = new Uint32Array(12);
+            window.crypto.getRandomValues(rnd);
+            for (var i = 0; i < rnd.length; i++) out += chars[rnd[i] % chars.length];
+            input.type = "text";
+            input.value = out;
+            input.select();
+        });
+    });
+
     // Fade out success notes.
     var note = document.querySelector(".content > .note-ok");
     if (note) setTimeout(function () { note.classList.add("is-hidden"); }, 4000);

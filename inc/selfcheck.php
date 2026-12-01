@@ -20,4 +20,19 @@ $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
 for ($i = 0; $i < 3; $i++) rate_limited('selftest', 3, 60);
 ok(rate_limited('selftest', 3, 60, false) === true, 'rate limit trips'); clear_rate_limit('selftest');
 ok(rate_limited('selftest', 3, 60, false) === false, 'rate limit clears');
+
+// Employee master form: encryption and validation
+require __DIR__ . '/employees.php';
+$secret = "Aadhaar 1234 5678 9012 \x00\xFF binary";
+$blob = emp_encrypt($secret);
+ok(strpos($blob, 'Aadhaar') === false && emp_decrypt($blob) === $secret, 'encrypt/decrypt round trip, ciphertext unreadable');
+ok(emp_encrypt($secret) !== $blob, 'same input encrypts differently each time');
+$tampered = $blob; $tampered[60] = chr(ord($tampered[60]) ^ 1);
+try { emp_decrypt($tampered); ok(false, 'tampered data must be rejected'); } catch (RuntimeException $e) { ok(true, 'tampered data rejected'); }
+$good = array('aadhaar' => '123456789012', 'pan' => 'ABCDE1234F', 'ifsc' => 'SBIN0001234', 'present_pin' => '344001',
+              'mobile' => '+91 98100 00000', 'email' => 'a@b.co', 'dob' => '1990-05-17', 'pass_year' => '2012', 'gender' => 'Male');
+ok(emp_validate($good, false) === array(), 'valid answers pass');
+$bad = array('aadhaar' => '1234', 'pan' => 'ABC123', 'ifsc' => 'SBIN1234567', 'present_pin' => '34400', 'dob' => '2999-01-01', 'gender' => 'X');
+ok(count(emp_validate($bad, false)) === 6, 'invalid answers are each reported');
+ok(isset(emp_validate(array(), true)['full_name']) && !emp_validate(array(), false), 'required fields only enforced on submit');
 echo "all passed\n";

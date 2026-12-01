@@ -87,26 +87,34 @@
                     return n;
                 };
                 posts.forEach(function (p) {
+                    // same markup as the cards in blog.php
                     var card = el("article", "blog-card");
                     var media = el("a", "blog-media");
                     media.href = p.url;
                     media.tabIndex = -1;
+                    media.setAttribute("aria-hidden", "true");
                     var img = el("img");
                     img.alt = "";
                     img.loading = "lazy";
                     if (p.image) { img.src = p.image; media.appendChild(img); }
                     else { img.src = "images/logo.png"; var ph = el("span", "blog-media-empty"); ph.appendChild(img); media.appendChild(ph); }
+                    var date = el("span", "blog-date", p.month);
+                    date.insertBefore(el("strong", "", p.day), date.firstChild);
+                    media.appendChild(date);
                     var text = el("div", "blog-text");
-                    var time = el("time", "", p.date);
-                    time.dateTime = p.iso;
+                    var meta = el("div", "blog-meta"), by = el("span", "", " Techwysh Energy"), read = el("span", "", " " + p.read);
+                    by.insertBefore(el("i", "fa fa-user"), by.firstChild);
+                    read.insertBefore(el("i", "fa fa-clock-o"), read.firstChild);
+                    meta.appendChild(by);
+                    meta.appendChild(read);
                     var h3 = el("h3"), link = el("a", "", p.title);
                     link.href = p.url;
                     h3.appendChild(link);
-                    text.appendChild(time);
+                    text.appendChild(meta);
                     text.appendChild(h3);
                     if (p.excerpt) text.appendChild(el("p", "", p.excerpt));
-                    var more = el("span", "blog-more", "Read more ");
-                    more.appendChild(el("i", "fa fa-arrow-right"));
+                    var more = el("span", "blog-more", "Read article ");
+                    more.appendChild(el("i", "fa fa-long-arrow-right"));
                     text.appendChild(more);
                     card.appendChild(media);
                     card.appendChild(text);
@@ -116,6 +124,19 @@
             })
             .catch(function () { /* no PHP here: keep the section hidden */ });
     }
+
+    // Blog post: "copy link" share button.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (btn) {
+        btn.addEventListener("click", function () {
+            var done = function () {
+                btn.classList.add("is-copied");
+                btn.title = "Link copied";
+                setTimeout(function () { btn.classList.remove("is-copied"); btn.title = "Copy link"; }, 2000);
+            };
+            if (navigator.clipboard) navigator.clipboard.writeText(btn.getAttribute("data-copy")).then(done);
+            else window.prompt("Copy this link:", btn.getAttribute("data-copy"));
+        });
+    });
 
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;
