@@ -8,6 +8,12 @@
         if (msg && !window.confirm(msg)) e.preventDefault();
     });
 
+    // Ask before downloads that contain sensitive data.
+    document.addEventListener("click", function (e) {
+        var link = e.target.closest && e.target.closest("[data-confirm-link]");
+        if (link && !window.confirm(link.getAttribute("data-confirm-link"))) e.preventDefault();
+    });
+
     // Status dropdowns save as soon as they change.
     Array.prototype.forEach.call(document.querySelectorAll("[data-autosubmit]"), function (sel) {
         sel.addEventListener("change", function () { sel.form.submit(); });

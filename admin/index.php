@@ -23,7 +23,8 @@ function delete_blog_image($path)
 
 // ---------- Sign-in state ----------
 $config = store('config');
-$signed_in = !empty($_SESSION['admin']) && isset($_SESSION['last']) && time() - $_SESSION['last'] < IDLE_LIMIT;
+$signed_in = !empty($_SESSION['admin']) && isset($_SESSION['last']) && time() - $_SESSION['last'] < IDLE_LIMIT
+    && !empty($config['hash']) && isset($_SESSION['pw']) && hash_equals(pw_fingerprint($config['hash']), $_SESSION['pw']);
 if (!empty($_SESSION['admin']) && !$signed_in) {
     $_SESSION = array('csrf' => $_SESSION['csrf'], 'flash' => array('err', 'You were signed out after 30 minutes of inactivity.'));
 }
@@ -48,7 +49,7 @@ if (!$signed_in && $_SERVER['REQUEST_METHOD'] === 'POST') {
             });
             if ($created) {
                 session_regenerate_id(true);
-                $_SESSION['admin'] = true; $_SESSION['last'] = time();
+                $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['pw'] = pw_fingerprint(store('config')['hash']);
                 go('overview', 'Admin account created. Welcome!');
             }
             $config = store('config');
@@ -60,7 +61,7 @@ if (!$signed_in && $_SERVER['REQUEST_METHOD'] === 'POST') {
             && password_verify(isset($_POST['pass']) ? (string)$_POST['pass'] : '', $config['hash'])) {
             clear_rate_limit('login');
             session_regenerate_id(true);
-            $_SESSION['admin'] = true; $_SESSION['last'] = time();
+            $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['pw'] = pw_fingerprint(store('config')['hash']);
             $_SESSION['csrf'] = new_id() . new_id();
             go('overview');
         } else {
@@ -132,6 +133,20 @@ if (isset($_GET['export']) && in_array($_GET['export'], array('applications', 'm
         }
         fputcsv($out, $line);
     }
+    exit;
+}
+if (isset($_GET['export']) && $_GET['export'] === 'employees') {
+    $q = isset($_GET['q']) ? strtolower(trim((string)$_GET['q'])) : '';
+    $sf = isset($_GET['status']) ? (string)$_GET['status'] : '';
+    $list = array();
+    foreach (emp_all() as $e) {
+        if ($sf !== '' && $e['status'] !== $sf) continue;
+        if ($q !== '' && strpos(emp_search_text($e, emp_form($e)), $q) === false) continue;
+        $list[] = $e;
+    }
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="techwysh-employees-' . date('Y-m-d') . '.csv"');
+    emp_export_csv($list);
     exit;
 }
 if (isset($_GET['emp']) && (isset($_GET['doc']) || isset($_GET['get']))) {
@@ -300,6 +315,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($dupe) { $_SESSION['form'] = $new; go('employees', 'That username is already taken.', 'err'); }
             go('employees', 'Login created for ' . $new['name'] . '. Share the username and password with them privately.');
 
+        case 'emp_import':
+            $f = isset($_FILES['files']) ? $_FILES['files'] : null;
+            if (!$f || !is_array($f['name'])) go('employees', 'Choose one or more master form files.', 'err');
+            $done = array(); $failed = array();
+            foreach (array_slice(array_keys($f['name']), 0, 20) as $i) {
+                $one = array('name' => $f['name'][$i], 'tmp_name' => $f['tmp_name'][$i], 'error' => $f['error'][$i], 'size' => $f['size'][$i]);
+                list($ok, $msg) = emp_import_file($one);
+                if ($ok) $done[] = $msg; else $failed[] = $msg;
+            }
+            $_SESSION['import_report'] = array($done, $failed);
+            go('employees', count($done) . ' imported' . ($failed ? ', ' . count($failed) . ' not imported' : '') . '.', $done ? 'ok' : 'err');
+
+        case 'emp_doc_add':
+            $emp = emp_find($id);
+            if (!$emp) go('employees', 'Employee not found.', 'err');
+            $err = emp_add_doc($emp, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null);
+            go('employees', $err !== '' ? $err : 'Document added.', $err !== '' ? 'err' : 'ok', '&id=' . urlencode($id));
+
+        case 'emp_doc_del':
+            $emp = emp_find($id);
+            $ok = $emp && emp_remove_doc($emp, field('doc', 20));
+            go('employees', $ok ? 'Document removed.' : 'Document not found.', $ok ? 'ok' : 'err', '&id=' . urlencode($id));
+
         case 'emp_office':
             $office = array('name' => field('name', 100), 'emp_code' => field('emp_code', 30), 'department' => field('department', 80),
                             'designation' => field('designation', 80), 'doj' => field('doj', 10));
@@ -347,6 +385,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($new !== (isset($_POST['pass2']) ? $_POST['pass2'] : '')) go('settings', 'The two new passwords do not match.', 'err');
             store('config', function ($c) use ($new) { $c['hash'] = password_hash($new, PASSWORD_DEFAULT); return $c; });
             session_regenerate_id(true);
+            $_SESSION['pw'] = pw_fingerprint(store('config')['hash']); // other signed-in sessions end
             go('settings', 'Password changed.');
     }
     go('overview', 'Unknown action.', 'err');
@@ -656,9 +695,19 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                             <?php foreach ($emp['docs'] as $d): ?>
                             <li><span class="thumb"><i class="fa <?= $d['ext'] === 'pdf' ? 'fa-file-pdf-o' : 'fa-file-image-o' ?>"></i></span>
                                 <div><strong><?= h($names[$d['id']]) ?></strong><span><?= h($d['name']) ?> &middot; <?= max(1, round($d['size'] / 1024)) ?> KB</span></div>
-                                <a class="icon-btn" href="<?= $base ?>&amp;doc=<?= h($d['id']) ?>" title="Download"><i class="fa fa-download"></i></a></li>
+                                <a class="icon-btn" href="<?= $base ?>&amp;doc=<?= h($d['id']) ?>" title="Download"><i class="fa fa-download"></i></a>
+                                <?= action_button('emp_doc_del', $emp['id'], '<i class="fa fa-trash-o"></i>', 'icon-btn danger', 'Delete this document permanently?', '<input type="hidden" name="doc" value="' . h($d['id']) . '">') ?></li>
                             <?php endforeach; ?>
                         </ul><?php endif; ?>
+                        <form method="post" enctype="multipart/form-data" class="form doc-add"><?= csrf_field() ?>
+                            <input type="hidden" name="action" value="emp_doc_add"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <label>Add a document (PDF, JPG or PNG)
+                                <select name="type" required><option value="">Document type</option>
+                                    <?php foreach ($types as $tk => $tv): if (!empty($tv[2])) continue; ?><option value="<?= $tk ?>"><?= h($tv[0]) ?></option><?php endforeach; ?>
+                                </select></label>
+                            <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" required>
+                            <button class="btn btn-light" type="submit"><i class="fa fa-upload"></i> Upload</button>
+                        </form>
                     </section>
 
                     <?php if ($emp['status'] === 'submitted'): ?>
@@ -742,6 +791,26 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                 </form>
             </details>
 
+            <?php $report = isset($_SESSION['import_report']) ? $_SESSION['import_report'] : null; unset($_SESSION['import_report']); ?>
+            <details class="card add-emp"<?= $report ? ' open' : '' ?>>
+                <summary><span><i class="fa fa-upload"></i> Import master forms</span><span class="muted">Word files (.doc / .docx) you already have, up to 20 at a time</span></summary>
+                <div class="emp-create">
+                    <?php if ($report): ?>
+                    <ul class="import-report">
+                        <?php foreach ($report[0] as $m): ?><li class="ok"><i class="fa fa-check-circle"></i> <?= h($m) ?></li><?php endforeach; ?>
+                        <?php foreach ($report[1] as $m): ?><li class="err"><i class="fa fa-exclamation-circle"></i> <?= h($m) ?></li><?php endforeach; ?>
+                    </ul>
+                    <?php endif; ?>
+                    <form method="post" action="index.php?view=employees" enctype="multipart/form-data" class="form">
+                        <?= csrf_field() ?><input type="hidden" name="action" value="emp_import">
+                        <input type="file" name="files[]" accept=".doc,.docx" multiple required>
+                        <p class="hint">Each form becomes an employee folder with the details filled in and the original form saved in it.
+                            Imported employees have no login yet: open them and set a password if they should sign in. Add their documents from their folder page.</p>
+                        <button class="btn btn-primary" type="submit"><i class="fa fa-upload"></i> Import</button>
+                    </form>
+                </div>
+            </details>
+
             <section class="card">
                 <div class="toolbar">
                     <div class="tabs">
@@ -754,6 +823,7 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <input type="hidden" name="view" value="employees"><?php if ($sf !== ''): ?><input type="hidden" name="status" value="<?= h($sf) ?>"><?php endif; ?>
                         <input type="search" name="q" class="search" value="<?= h($q) ?>" placeholder="Name, ID, mobile, Aadhaar, PAN, city..." aria-label="Search employees">
                         <button class="btn btn-light" type="submit"><i class="fa fa-search"></i> Search</button>
+                        <a class="btn btn-light" href="index.php?export=employees<?= $sf !== '' ? '&amp;status=' . h($sf) : '' ?><?= $qs ?>" data-confirm-link="This file contains Aadhaar, PAN and bank details. Keep it safe and delete it when done. Download?"><i class="fa fa-file-excel-o"></i> Export to Excel</a>
                     </form>
                 </div>
                 <?php if (!$rows): ?><p class="empty"><?= $q !== '' ? 'No employee matches "' . h($q) . '".' : 'No employees yet. Create a login above.' ?></p><?php else: ?>

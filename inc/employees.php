@@ -86,10 +86,11 @@ function emp_sections()
     );
 }
 
-/** Section I checklist: type => array(label, required) */
+/** Section I checklist: type => array(label, required, hidden). Hidden types are kept by HR only (not in the checklist). */
 function emp_doc_types()
 {
     return array(
+        'master_form' => array('Original Master Form', 0, 1),
         'aadhaar' => array('Aadhaar Card', 1),
         'pan' => array('PAN Card', 1),
         'bank' => array('Bank Passbook / Cancelled Cheque', 1),
@@ -267,7 +268,7 @@ function emp_dir($e) { return EMP_DOC_DIR . '/' . $e['id']; }
 function emp_add_doc($e, $type, $file)
 {
     $types = emp_doc_types();
-    if (!isset($types[$type])) return 'Unknown document type.';
+    if (!isset($types[$type]) || !empty($types[$type][2])) return 'Unknown document type.';
     $problem = upload_problem($file, EMP_DOC_MAX);
     if ($problem === 'none') return 'Please choose a file to upload.';
     if ($problem !== '') return $problem;
@@ -384,6 +385,7 @@ function emp_form_tables($e, $form)
     foreach ($e['docs'] as $d) $have[$d['type']] = isset($have[$d['type']]) ? $have[$d['type']] + 1 : 1;
     $html .= '<h2>I. DOCUMENT CHECKLIST</h2><table><tr><th>Document</th><th>Attached</th></tr>';
     foreach (emp_doc_types() as $type => $t) {
+        if (!empty($t[2])) continue;
         $html .= '<tr><td class="l">' . h($t[0]) . '</td><td>' . (empty($have[$type]) ? '&mdash;' : 'Yes (' . $have[$type] . ' file' . ($have[$type] > 1 ? 's' : '') . ')') . '</td></tr>';
     }
     return $html . '</table>';
@@ -485,6 +487,260 @@ function emp_build_zip($e)
     foreach ($e['docs'] as $d) $zip->addFromString($folder . '/Documents/' . $names[$d['id']], emp_read_doc($e, $d));
     $zip->close();
     return $tmp;
+}
+
+// ---------- Import: read an existing master form (.doc or .docx) ----------
+
+/** Plain text of a Word file: paragraphs end with \r, table cells with \x07 (as Word itself stores them). */
+function emp_word_text($data)
+{
+    if (strpos($data, "PK\x03\x04") === 0) { // .docx
+        if (!class_exists('ZipArchive')) throw new RuntimeException('Reading .docx files needs the PHP zip extension.');
+        $tmp = tempnam(sys_get_temp_dir(), 'imp');
+        file_put_contents($tmp, $data);
+        $zip = new ZipArchive();
+        $xml = $zip->open($tmp) === true ? $zip->getFromName('word/document.xml') : false;
+        if ($xml !== false) $zip->close();
+        unlink($tmp);
+        if ($xml === false) throw new RuntimeException('This is not a Word document.');
+        $xml = str_replace(array('</w:p>', '</w:tc>', '<w:tab/>', '<w:br/>'), array("\r", "\x07", "\t", "\r"), $xml);
+        return html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8');
+    }
+    if (strpos($data, "\xD0\xCF\x11\xE0") === 0) { // old .doc: the body text is one 8-bit block, bounded by zero bytes
+        // shortcut: works for normal Word 97-2003 forms; a .doc that cannot be read this way can be saved as .docx in Word
+        if (!preg_match_all('/[\x20-\x7e\x0d\x07\x09\x91-\x97\xa0-\xff]{40,}/', $data, $m, PREG_OFFSET_CAPTURE)) return '';
+        $best = null;
+        foreach ($m[0] as $run) if (!$best || strlen($run[0]) > strlen($best[0])) $best = $run;
+        $start = strrpos(substr($data, 0, $best[1]), "\x00");
+        $start = $start === false ? 0 : $start + 1;
+        $end = strpos($data, "\x00", $best[1] + strlen($best[0]));
+        $text = substr($data, $start, ($end === false ? strlen($data) : $end) - $start);
+        return preg_replace('/[\x01-\x06\x08\x0c\x0e-\x1f]/', '', mb_convert_encoding($text, 'UTF-8', 'Windows-1252'));
+    }
+    throw new RuntimeException('Only Word files (.doc or .docx) can be imported.');
+}
+
+function emp_norm($s) { return preg_replace('/[^a-z0-9]/', '', strtolower(preg_replace('/^[A-I]\.\s+/', '', trim($s)))); }
+
+/** Label (normalised) => field. Covers this site's form and HR's older "Personnel Master Form". */
+function emp_import_labels()
+{
+    static $map = null;
+    if ($map !== null) return $map;
+    $map = array();
+    foreach (emp_sections() as $sec) foreach ($sec[1] as $key => $f) {
+        if (!preg_match('/^(present|perm)_(city|state|pin)$/', $key)) $map[emp_norm($f[0])] = $key;
+    }
+    $extra = array(
+        'Employee ID (Office Use)' => '@emp_code', 'Employee ID' => '@emp_code', 'Date of Joining' => '@doj', 'Date of Joining(Techwysh)' => '@doj',
+        'Department' => '@department', 'Designation' => '@designation',
+        'Full Name( As per Aadhar Card)' => 'full_name', 'Full Name (As per Aadhar)' => 'full_name', 'Full Name' => 'full_name', 'Name of Employee' => 'full_name',
+        'Contact Number' => 'mobile', 'Mobile No.' => 'mobile', 'Mobile Number (Employee)' => 'mobile', 'Alternate Mobile No.' => 'alt_mobile',
+        'Email Address' => 'email', 'Email ID' => 'email', 'Email' => 'email',
+        'Educational Qualification(Highest)' => 'qualification', 'Educational Qualification' => 'qualification', 'Year of Pass Out' => 'pass_year',
+        'Total Work Experience' => 'total_experience', 'Total Oilfield Experience' => '@oilfield', 'Previous Company Name' => 'prev_employer',
+        'Address' => 'present_address', 'Present Address' => 'present_address', 'City' => 'present_city', 'State' => 'present_state',
+        'PIN' => 'present_pin', 'PIN Code' => 'present_pin', 'Aadhar Number' => 'aadhaar', 'Aadhar No.' => 'aadhaar', 'Aadhaar No.' => 'aadhaar',
+        'PAN No.' => 'pan', 'Emergency Contact Number' => 'ec_mobile', 'Emergency Contact Person' => 'ec_name',
+        'Spouse Name and Date of Birth' => 'spouse_name', 'Spouse Name' => 'spouse_name', 'Account No.' => 'account_number',
+        'Place' => '@place',
+    );
+    foreach ($extra as $label => $key) $map[emp_norm($label)] = $key;
+    // the paper form's own label for the emergency mobile is "Mobile Number" (section G)
+    $map[emp_norm('Mobile Number')] = 'ec_mobile';
+    return $map;
+}
+
+function emp_import_headings()
+{
+    $h = array('particulars', 'details', 'employeedeclaration', 'forhruseonly', 'documentchecklist', 'employeepersonnelinformationform',
+               'personnelmasterform', 'attachselfattestedcopiesofapplicabledocuments', 'qualification', 'boarduniversity', 'yearofpassing');
+    foreach (emp_sections() as $sec) $h[] = emp_norm($sec[0]);
+    return array_flip($h);
+}
+
+/** Tidies one imported answer into the form's format; '' when it cannot be used. */
+function emp_import_value($key, $v)
+{
+    $v = trim(preg_replace('/\s+/u', ' ', $v), " ,\t");
+    if ($v === '' || preg_match('/^_+$/', $v) || strtolower($v) === 'yes / no' || $v === '-') return '';
+    $all = array();
+    foreach (emp_sections() as $sec) $all += $sec[1];
+    $type = isset($all[$key]) ? $all[$key][1] : ($key === '@doj' ? 'date' : 'text');
+    if ($type === 'date') {
+        foreach (array('d-m-Y', 'd/m/Y', 'd.m.Y', 'Y-m-d', 'd M Y', 'd F Y', 'd-M-Y') as $fmt) {
+            $d = DateTime::createFromFormat('!' . $fmt, $v);
+            if ($d && $d->format($fmt) === $v) return $d->format('Y-m-d');
+        }
+        return '';
+    }
+    if ($key === 'marital_status') {
+        $l = strtolower($v);
+        if ($l === 'yes') return 'Married';
+        if ($l === 'no') return 'Single';
+        if ($l === 'unmarried') return 'Single';
+    }
+    if ($key === 'blood_group') $v = strtoupper(str_ireplace(array('ve', ' '), '', $v));
+    if ($key === 'spouse_name') $v = trim(preg_replace('/\(.*\)$/', '', $v));
+    if ($type === 'select') {
+        foreach ($all[$key][3] as $o) if (strtolower($o) === strtolower($v)) return $o;
+    }
+    if (in_array($type, array('pan', 'ifsc'), true)) $v = strtoupper(str_replace(' ', '', $v));
+    if (in_array($type, array('aadhaar', 'account'), true)) $v = preg_replace('/[\s-]+/', '', $v);
+    return mb_substr($v, 0, $type === 'textarea' ? 500 : 120, 'UTF-8');
+}
+
+/** Reads the answers out of a master form's text. Returns array(form, office, place, notes). */
+function emp_parse_master($text)
+{
+    $labels = emp_import_labels();
+    $heads = emp_import_headings();
+    $tokens = array();
+    foreach (preg_split('/[\r\x07\x0b]/', $text) as $t) {
+        $t = trim(preg_replace('/[\s\xC2\xA0]+/u', ' ', $t));
+        if ($t !== '') $tokens[] = $t;
+    }
+    $form = array(); $office = array(); $raw = array(); $place = '';
+    $set = function ($key, $value) use (&$raw) { if ($value !== '' && !isset($raw[$key])) $raw[$key] = $value; };
+    $isLabel = function ($t) use ($labels, $heads) {
+        $n = emp_norm(strpos($t, ':') !== false ? strstr($t, ':', true) : $t);
+        return isset($labels[$n]) || isset($heads[$n]) || $n === 'highestqualification' || $n === 'presentcommunicationaddress' || $n === 'permanentaddress';
+    };
+    $cityFor = 'present';
+    $n = count($tokens);
+    for ($i = 0; $i < $n; $i++) {
+        $t = $tokens[$i];
+        $norm = emp_norm($t);
+        if ($norm === 'presentcommunicationaddress' || $norm === 'permanentaddress') {
+            $pre = $norm === 'permanentaddress' ? 'perm' : 'present';
+            $lines = array();
+            while ($i + 1 < $n && stripos($tokens[$i + 1], 'City:') !== 0 && !$isLabel($tokens[$i + 1])) $lines[] = $tokens[++$i];
+            $set($pre . '_address', implode("\n", $lines));
+            $cityFor = $pre;
+            continue;
+        }
+        if (preg_match('/^City\s*:\s*(.*?)\s*State\s*:\s*(.*?)\s*PIN\s*:\s*(.*)$/i', $t, $m)) {
+            $set($cityFor . '_city', $m[1]); $set($cityFor . '_state', $m[2]); $set($cityFor . '_pin', $m[3]);
+            $cityFor = 'perm';
+            continue;
+        }
+        if ($norm === 'yearofpassing') { // education table: next row is qualification | board | year
+            $cells = array();
+            while ($i + 1 < $n && count($cells) < 3 && !isset($heads[emp_norm($tokens[$i + 1])]) && !preg_match('/^[A-I]\.\s/', $tokens[$i + 1])) {
+                $c = $tokens[++$i];
+                if (emp_norm($c) !== 'highestqualification') $cells[] = $c;
+            }
+            if (isset($cells[0])) $set('qualification', $cells[0]);
+            if (isset($cells[1])) $set('board', $cells[1]);
+            if (isset($cells[2])) $set('pass_year', $cells[2]);
+            continue;
+        }
+        if (strpos($t, ':') !== false) { // "Label: value" lines
+            $label = emp_norm(strstr($t, ':', true));
+            if (isset($labels[$label])) { $set($labels[$label], substr(strstr($t, ':'), 1)); continue; }
+        }
+        if (isset($labels[$norm]) && $i + 1 < $n && !$isLabel($tokens[$i + 1]) && !preg_match('/^[A-I]\.\s/', $tokens[$i + 1])) {
+            $set($labels[$norm], $tokens[++$i]);
+        }
+    }
+    $notes = array();
+    foreach ($raw as $key => $value) {
+        $clean = emp_import_value($key === '@doj' ? '@doj' : $key, $value);
+        if ($key[0] === '@') {
+            if ($key === '@place') $place = $clean;
+            elseif ($key === '@oilfield') continue;
+            elseif ($clean !== '') $office[substr($key, 1)] = $clean;
+            continue;
+        }
+        if ($clean === '') {
+            if (!preg_match('/^[\s_\-]*$|^yes ?\/ ?no$/i', $value)) $notes[] = 'Could not read "' . trim($value) . '" for ' . $key . '.';
+            continue;
+        }
+        $form[$key] = $clean;
+    }
+    if (!empty($raw['@oilfield'])) {
+        $form['total_experience'] = trim((isset($form['total_experience']) ? $form['total_experience'] . ' ' : '') . '(oilfield: ' . emp_import_value('x', $raw['@oilfield']) . ')');
+    }
+    foreach (emp_validate($form, false) as $key => $msg) { $notes[] = $msg . ' (left blank)'; unset($form[$key]); }
+    return array($form, $office, $place, $notes);
+}
+
+/** Creates one employee from an uploaded master form. Returns array(true|false, message). */
+function emp_import_file($file)
+{
+    $problem = upload_problem($file, EMP_DOC_MAX);
+    if ($problem !== '') return array(false, $problem === 'none' ? 'No file chosen.' : $problem);
+    $data = file_get_contents($file['tmp_name']);
+    $label = preg_replace('/[^A-Za-z0-9 ()._-]+/', '_', $file['name']);
+    try {
+        list($form, $office, $place, $notes) = emp_parse_master(emp_word_text($data));
+    } catch (RuntimeException $ex) {
+        return array(false, $label . ': ' . $ex->getMessage());
+    }
+    if (empty($form['full_name'])) return array(false, $label . ': no employee name found. Is this a master form?');
+
+    foreach (emp_all() as $e) { // the same person must not be imported twice
+        $f = emp_form($e);
+        $same = (!empty($form['aadhaar']) && !empty($f['aadhaar']) && $f['aadhaar'] === $form['aadhaar'])
+            || (strtolower(emp_name($e, $f)) === strtolower($form['full_name'])
+                && (empty($form['dob']) || empty($f['dob']) || $f['dob'] === $form['dob']));
+        if ($same) return array(false, $label . ': ' . emp_name($e, $f) . ' already exists, skipped.');
+    }
+
+    $base = trim(preg_replace('/[^a-z0-9]+/', '.', strtolower($form['full_name'])), '.');
+    $base = substr($base !== '' ? $base : 'employee', 0, 26);
+    $taken = array();
+    foreach (emp_all() as $e) $taken[$e['username']] = true;
+    $username = $base; $k = 2;
+    while (isset($taken[$username])) $username = $base . $k++;
+
+    $ext = strpos($data, 'PK') === 0 ? 'docx' : 'doc';
+    $e = array('id' => new_id(), 'name' => $form['full_name'], 'username' => $username,
+        'emp_code' => isset($office['emp_code']) ? $office['emp_code'] : '', 'department' => isset($office['department']) ? $office['department'] : '',
+        'designation' => isset($office['designation']) ? $office['designation'] : '', 'doj' => isset($office['doj']) ? $office['doj'] : '',
+        'hash' => password_hash(bin2hex(emp_random(16)), PASSWORD_DEFAULT), 'active' => false, // HR sets a password to give access
+        'status' => 'submitted', 'submitted' => time(), 'place' => $place, 'imported' => $file['name'],
+        'form' => emp_pack_form($form), 'docs' => array(), 'created' => time(), 'updated' => time());
+    $doc = array('id' => new_id(), 'type' => 'master_form', 'ext' => $ext, 'size' => strlen($data), 'uploaded' => time(), 'name' => $label);
+    if (!is_dir(emp_dir($e))) mkdir(emp_dir($e), 0755, true);
+    file_put_contents(emp_doc_path($e, $doc), emp_encrypt($data), LOCK_EX);
+    $e['docs'][] = $doc;
+    store('employees', function ($d) use ($e) { array_unshift($d, $e); return $d; });
+    return array(true, $label . ': ' . $form['full_name'] . ' imported (' . count($form) . ' fields' . ($notes ? '; ' . implode(' ', $notes) : '') . ')');
+}
+
+// ---------- Export ----------
+
+/** All employees (as listed) as CSV rows for Excel. */
+function emp_export_csv($list)
+{
+    $cols = array('Folder', 'Status', 'Username', 'Login active', 'Employee ID', 'Date of Joining', 'Department', 'Designation');
+    $keys = array();
+    foreach (emp_sections() as $letter => $sec) foreach ($sec[1] as $key => $f) {
+        $keys[] = $key;
+        $cols[] = $letter . '. ' . $f[0] . (preg_match('/^(present|perm)_(city|state|pin)$/', $key) ? ' (' . ($key[1] === 'r' ? 'present' : 'permanent') . ')' : '');
+    }
+    $cols = array_merge($cols, array('Documents', 'Submitted', 'Place', 'Verified by', 'Verified on'));
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, $cols);
+    $statuses = emp_statuses();
+    foreach ($list as $e) {
+        $f = emp_form($e);
+        $row = array(emp_folder_name($e, $f), $statuses[$e['status']], $e['username'], empty($e['active']) ? 'No' : 'Yes',
+                     $e['emp_code'], $e['doj'], $e['department'], $e['designation']);
+        foreach ($keys as $k) $row[] = isset($f[$k]) ? $f[$k] : '';
+        $row = array_merge($row, array(count($e['docs']), !empty($e['submitted']) ? date('Y-m-d', $e['submitted']) : '',
+            isset($e['place']) ? $e['place'] : '', isset($e['verified_by']) ? $e['verified_by'] : '', !empty($e['verified']) ? date('Y-m-d', $e['verified']) : ''));
+        foreach ($row as $i => $v) {
+            $v = (string)$v;
+            if (preg_match('/^[=+\-@\t\r]/', $v)) $v = "'" . $v; // no spreadsheet formulas
+            if (preg_match('/^\d{11,}$/', $v)) $v = "'" . $v;    // keep long numbers (Aadhaar, account) exact in Excel
+            $row[$i] = $v;
+        }
+        fputcsv($out, $row);
+    }
+    fclose($out);
 }
 
 /** Sends a file download with a safe file name. */

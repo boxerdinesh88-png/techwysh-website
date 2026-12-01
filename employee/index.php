@@ -18,6 +18,7 @@ $me = null;
 if (!empty($_SESSION['emp']) && isset($_SESSION['last']) && time() - $_SESSION['last'] < EMP_IDLE) {
     $me = emp_find($_SESSION['emp']);
     if ($me && empty($me['active'])) $me = null; // HR disabled the account
+    if ($me && (!isset($_SESSION['pw']) || !hash_equals(pw_fingerprint($me['hash']), $_SESSION['pw']))) $me = null; // password changed by HR
 }
 if (!$me && !empty($_SESSION['emp'])) {
     $_SESSION = array('csrf' => $_SESSION['csrf'], 'flash' => array('err', 'You were signed out. Please sign in again.'));
@@ -38,6 +39,7 @@ if (!$me && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 clear_rate_limit('emp_login');
                 session_regenerate_id(true);
                 $_SESSION['emp'] = $u['id'];
+                $_SESSION['pw'] = pw_fingerprint($u['hash']);
                 $_SESSION['last'] = time();
                 $_SESSION['csrf'] = new_id() . new_id();
                 emp_update($u['id'], function ($r) { $r['last_login'] = time(); return $r; });
@@ -254,7 +256,7 @@ function input_for($key, $f, $value, $error)
         <div class="card-head"><h2><span class="sec-letter">I</span> Document checklist</h2></div>
         <p class="muted small">Upload a clear scan or photo of each document: PDF, JPG or PNG, up to <?= EMP_DOC_MAX / 1048576 ?> MB each. You can add more than one file for a document (for example, several certificates).</p>
         <ul class="doc-list">
-        <?php foreach ($doc_types as $type => $t): ?>
+        <?php foreach ($doc_types as $type => $t): if (!empty($t[2])) continue; ?>
             <li class="<?= !empty($have[$type]) ? 'is-done' : '' ?>">
                 <div class="doc-name">
                     <i class="fa <?= !empty($have[$type]) ? 'fa-check-circle' : 'fa-circle-o' ?>" aria-hidden="true"></i>

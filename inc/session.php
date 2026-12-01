@@ -31,4 +31,7 @@ function check_csrf()
     }
 }
 
+/** Short fingerprint of a password hash, kept in the session: changing the password ends every other session. */
+function pw_fingerprint($hash) { return substr(hash('sha256', 'session:' . $hash), 0, 24); }
+
 function csrf_field() { return '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">'; }
