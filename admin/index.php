@@ -57,7 +57,7 @@ if (!$signed_in && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'login' && !empty($config['hash'])) {
         if (rate_limited('login', 5, 900, false)) {
             $auth_error = 'Too many failed attempts. Please wait 15 minutes and try again.';
-        } elseif (hash_equals($config['user'], field('user', 40))
+        } elseif (hash_equals(strtolower($config['user']), strtolower(field('user', 40))) // "Dinesh" or "dinesh" both work
             && password_verify(isset($_POST['pass']) ? (string)$_POST['pass'] : '', $config['hash'])) {
             clear_rate_limit('login');
             session_regenerate_id(true);
