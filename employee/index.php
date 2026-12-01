@@ -161,7 +161,7 @@ function input_for($key, $f, $value, $error)
     $attr = ' name="' . $key . '" id="f-' . $key . '"' . ($error ? ' aria-invalid="true"' : '');
     $hint = array('aadhaar' => ' inputmode="numeric" maxlength="14" placeholder="12 digits"', 'pan' => ' maxlength="10" placeholder="ABCDE1234F" class="upper"',
                   'ifsc' => ' maxlength="11" placeholder="e.g. SBIN0001234" class="upper"', 'account' => ' inputmode="numeric" maxlength="20"',
-                  'pin' => ' inputmode="numeric" maxlength="6"', 'year' => ' inputmode="numeric" maxlength="4" placeholder="YYYY"');
+                  'pin' => ' inputmode="numeric" maxlength="6"');
     switch ($f[1]) {
         case 'textarea': $in = '<textarea' . $attr . ' rows="3" maxlength="500">' . h($value) . '</textarea>'; break;
         case 'select':
@@ -170,6 +170,11 @@ function input_for($key, $f, $value, $error)
             $in .= '</select>';
             break;
         case 'date': $in = '<input type="date"' . $attr . ' max="' . date('Y-m-d') . '" value="' . h($value) . '">'; break;
+        case 'year': // same range emp_validate() accepts
+            $in = '<select' . $attr . '><option value="">Select year</option>';
+            for ($y = (int)date('Y'); $y >= 1950; $y--) $in .= '<option' . ((string)$y === $value ? ' selected' : '') . '>' . $y . '</option>';
+            $in .= '</select>';
+            break;
         case 'email': $in = '<input type="email"' . $attr . ' maxlength="120" value="' . h($value) . '" autocomplete="email">'; break;
         case 'mobile': $in = '<input type="tel"' . $attr . ' maxlength="16" value="' . h($value) . '">'; break;
         default: $in = '<input type="text"' . $attr . ' maxlength="120" value="' . h($value) . '"' . (isset($hint[$f[1]]) ? $hint[$f[1]] : '') . '>';
