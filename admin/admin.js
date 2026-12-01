@@ -49,6 +49,25 @@
         });
     });
 
+    // Admin: username follows the name ("Aamir Ghazali" -> "aamir.ghazali") until HR types their own.
+    // Same rule as emp_username_base() in inc/employees.php; the server adds a number if it is taken.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-username-from]"), function (user) {
+        var name = document.getElementById(user.getAttribute("data-username-from"));
+        var titles = ["mr", "mrs", "ms", "miss", "dr", "shri", "smt", "md", "mohd"];
+        var auto = function (v) {
+            var words = v.toLowerCase().split(/\s+/).map(function (w) { return w.replace(/[^a-z0-9]/g, ""); })
+                .filter(function (w) { return w !== ""; });
+            if (!words.length) return "";
+            var main = words.filter(function (w) { return w.length > 1 && titles.indexOf(w) === -1; });
+            if (!main.length) main = words;
+            var b = (main[0] + (main.length > 1 ? "." + main[main.length - 1] : "")).slice(0, 26);
+            return b.length < 3 ? b + ".emp" : b;
+        };
+        var manual = user.value !== "" && user.value !== auto(name.value);
+        name.addEventListener("input", function () { if (!manual) user.value = auto(name.value); });
+        user.addEventListener("input", function () { manual = user.value !== ""; });
+    });
+
     // Admin: fill a strong random password for a new employee login.
     Array.prototype.forEach.call(document.querySelectorAll("[data-gen-password]"), function (btn) {
         btn.addEventListener("click", function () {

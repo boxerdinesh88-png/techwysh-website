@@ -299,6 +299,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $new = array('name' => field('name', 100), 'username' => strtolower(field('username', 30)), 'emp_code' => field('emp_code', 30),
                          'department' => field('department', 80), 'designation' => field('designation', 80), 'doj' => field('doj', 10));
             $pass = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
+            // username made from the name (blank or unchanged): add a number if someone already has it
+            if ($new['name'] !== '' && ($new['username'] === '' || $new['username'] === emp_username_base($new['name']))) {
+                $new['username'] = emp_unique_username(emp_username_base($new['name']));
+            }
             $err = '';
             if ($new['name'] === '') $err = 'Employee name is required.';
             elseif (!preg_match('/^[a-z0-9._-]{3,30}$/', $new['username'])) $err = 'Username: 3-30 lower-case letters, numbers or . _ -';
@@ -313,7 +317,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $d;
             });
             if ($dupe) { $_SESSION['form'] = $new; go('employees', 'That username is already taken.', 'err'); }
-            go('employees', 'Login created for ' . $new['name'] . '. Share the username and password with them privately.');
+            $_SESSION['new_login'] = array($new['name'], $new['username'], $pass); // shown once, then forgotten
+            go('employees', 'Login created for ' . $new['name'] . '.');
 
         case 'emp_import':
             $f = isset($_FILES['files']) ? $_FILES['files'] : null;
@@ -771,13 +776,25 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
             <?php if (!is_https() && !in_array($_SERVER['HTTP_HOST'], array('localhost', '127.0.0.1'), true) && strpos($_SERVER['HTTP_HOST'], 'localhost:') !== 0): ?>
             <div class="note note-err"><b>Turn on HTTPS.</b> Employee details are sensitive. Enable the free SSL certificate in your hosting control panel and open this site with https://</div>
             <?php endif; ?>
+            <?php $nl = isset($_SESSION['new_login']) ? $_SESSION['new_login'] : null; unset($_SESSION['new_login']); ?>
+            <?php if ($nl): ?>
+            <section class="card new-login">
+                <div class="card-head"><h2><i class="fa fa-key"></i> Login details for <?= h($nl[0]) ?></h2></div>
+                <div class="login-box">
+                    <div><span>Website</span><b><?= h((is_https() ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'])), '/\\') . '/employee/') ?></b></div>
+                    <div><span>Username</span><b><?= h($nl[1]) ?></b></div>
+                    <div><span>Password</span><b><?= h($nl[2]) ?></b></div>
+                </div>
+                <p class="hint">Copy these now and send them to the employee privately. The password is not shown again (you can set a new one on their page).</p>
+            </section>
+            <?php endif; ?>
             <details class="card add-emp"<?= (!$emps || $form) ? ' open' : '' ?>>
                 <summary><span><i class="fa fa-user-plus"></i> Create employee login</span><span class="muted">Employees sign in at <b>/employee/</b> to fill the master form</span></summary>
                 <form method="post" action="index.php?view=employees" class="form emp-create" autocomplete="off">
                     <?= csrf_field() ?><input type="hidden" name="action" value="emp_create">
                     <div class="row-3">
-                        <label>Employee name *<input name="name" required maxlength="100" value="<?= h($nf['name']) ?>"></label>
-                        <label>Username *<input name="username" required maxlength="30" pattern="[a-z0-9._\-]{3,30}" placeholder="e.g. aamir.g" value="<?= h($nf['username']) ?>"></label>
+                        <label>Employee name *<input name="name" id="new-emp-name" required maxlength="100" value="<?= h($nf['name']) ?>"></label>
+                        <label>Username <span class="muted">(made from the name, you can change it)</span><input name="username" maxlength="30" pattern="[a-z0-9._\-]{3,30}" placeholder="auto: name.surname" data-username-from="new-emp-name" value="<?= h($nf['username']) ?>"></label>
                         <label>Password *<span class="input-with-btn"><input type="password" name="pass" id="new-emp-pass" required minlength="8" autocomplete="new-password">
                             <button type="button" class="btn btn-light" data-gen-password="new-emp-pass">Generate</button></span></label>
                     </div>

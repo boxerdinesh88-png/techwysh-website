@@ -204,6 +204,35 @@ function emp_find($id)
     return null;
 }
 
+/**
+ * firstname.lastname, like usual logins: "Aamir Ghazali" -> "aamir.ghazali", "Rahul K. Sharma" -> "rahul.sharma",
+ * "Md Ghalib Khan" -> "ghalib.khan". Same rule as the live preview in admin/admin.js.
+ */
+function emp_username_base($name)
+{
+    $titles = array('mr', 'mrs', 'ms', 'miss', 'dr', 'shri', 'smt', 'md', 'mohd');
+    $words = array();
+    foreach (preg_split('/\s+/', strtolower($name)) as $w) {
+        $w = preg_replace('/[^a-z0-9]/', '', $w);
+        if ($w !== '') $words[] = $w;
+    }
+    $main = array_values(array_filter($words, function ($w) use ($titles) { return strlen($w) > 1 && !in_array($w, $titles, true); }));
+    if (!$main) $main = $words;
+    $base = !$main ? 'employee' : $main[0] . (count($main) > 1 ? '.' . $main[count($main) - 1] : '');
+    $base = substr($base, 0, 26);
+    return strlen($base) < 3 ? $base . '.emp' : $base; // usernames need 3+ characters
+}
+
+/** $base, or $base2, $base3... if already taken. */
+function emp_unique_username($base)
+{
+    $taken = array();
+    foreach (emp_all() as $e) $taken[$e['username']] = true;
+    $username = $base; $k = 2;
+    while (isset($taken[$username])) $username = $base . $k++;
+    return $username;
+}
+
 function emp_find_user($username)
 {
     foreach (emp_all() as $e) if ($e['username'] === $username) return $e;
@@ -687,12 +716,7 @@ function emp_import_file($file)
         if ($same) return array(false, $label . ': ' . emp_name($e, $f) . ' already exists, skipped.');
     }
 
-    $base = trim(preg_replace('/[^a-z0-9]+/', '.', strtolower($form['full_name'])), '.');
-    $base = substr($base !== '' ? $base : 'employee', 0, 26);
-    $taken = array();
-    foreach (emp_all() as $e) $taken[$e['username']] = true;
-    $username = $base; $k = 2;
-    while (isset($taken[$username])) $username = $base . $k++;
+    $username = emp_unique_username(emp_username_base($form['full_name']));
 
     $ext = strpos($data, 'PK') === 0 ? 'docx' : 'doc';
     $e = array('id' => new_id(), 'name' => $form['full_name'], 'username' => $username,
