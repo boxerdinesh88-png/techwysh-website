@@ -185,6 +185,30 @@
         user.addEventListener("input", function () { manual = user.value !== ""; });
     });
 
+    // Every password box gets an eye button to show or hide what was typed.
+    Array.prototype.forEach.call(document.querySelectorAll("input[type=password]"), function (input) {
+        var wrap = document.createElement("span"), btn = document.createElement("button");
+        wrap.className = "pw-wrap";
+        input.parentNode.insertBefore(wrap, input);
+        wrap.appendChild(input);
+        btn.type = "button";
+        btn.className = "pw-toggle";
+        var sync = function () {
+            var shown = input.type === "text";
+            btn.innerHTML = '<i class="fa ' + (shown ? "fa-eye-slash" : "fa-eye") + '" aria-hidden="true"></i>';
+            btn.setAttribute("aria-label", shown ? "Hide password" : "Show password");
+            btn.title = shown ? "Hide password" : "Show password";
+        };
+        btn.addEventListener("click", function () {
+            input.type = input.type === "password" ? "text" : "password";
+            sync();
+            input.focus();
+        });
+        input.addEventListener("pw-shown", sync); // fired when "Generate" fills and shows a password
+        sync();
+        wrap.appendChild(btn);
+    });
+
     // Admin: fill a strong random password for a new employee login.
     Array.prototype.forEach.call(document.querySelectorAll("[data-gen-password]"), function (btn) {
         btn.addEventListener("click", function () {
@@ -193,6 +217,7 @@
             window.crypto.getRandomValues(rnd);
             for (var i = 0; i < rnd.length; i++) out += chars[rnd[i] % chars.length];
             input.type = "text";
+            input.dispatchEvent(new Event("pw-shown"));
             input.value = out;
             input.select();
         });

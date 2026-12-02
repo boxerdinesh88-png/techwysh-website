@@ -30,7 +30,7 @@ $(function() {
         errorElement: 'small',
         errorClass: 'help-block',
         errorPlacement: function(error, element) {
-            if (element.parent('.input-group').length || element.parent('label').length) {
+            if (element.parent('.input-group').length || element.parent('label').length || element.parent('.msg-input').length) {
                 error.insertAfter(element.parent());
             } else {
                 error.insertAfter(element);
@@ -68,8 +68,8 @@ $(function() {
                 noredirect = true;
             }
 
-              $("#js-contact-btn").attr("disabled", true);
-             $('#js-contact-result').fadeIn('slow').html('<div class="error-msg">Please wait</div>');
+            $("#js-contact-btn").attr("disabled", true).find("span").text("Sending...");
+            $('#js-contact-result').empty();
 
             /* 
             FETCH SUCCESS / ERROR MSG FROM HTML DATA-ATTR
@@ -79,6 +79,14 @@ $(function() {
             var error_msg = $('#js-contact-result').data('error-msg');
 
             var dataString = $(form).serialize();
+            var show = function (type, msg) {
+                $('#js-contact-result').html($('<div class="msg-result is-' + type + '">')
+                    .append('<i class="fa ' + (type === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle') + '" aria-hidden="true"></i> ')
+                    .append(document.createTextNode(msg)));
+            };
+            var done = function () {
+                setTimeout(function () { $("#js-contact-btn").attr("disabled", false).find("span").text("Send message"); }, 800);
+            };
 
             /* 
              AJAX POST
@@ -93,25 +101,22 @@ $(function() {
                     $(".form-group").removeClass("has-success");
                     if (d == 'success') {
                         if (noredirect) {
-                            $('#js-contact-result').fadeIn('slow').html('<div class="alert alert-success error-msg">' + success_msg + '</div>').delay(3000).fadeOut('slow');
+                            show('ok', success_msg);
                             $('#contact_form')[0].reset();
                         } else {
+                            try { sessionStorage.setItem('tw_contact_name', String($('#cf-name').val() || '').trim().split(/\s+/)[0].slice(0, 30)); } catch (e) {}
                             window.location.href = redirect;
                         }
                     } else {
-                       $('#js-contact-result').fadeIn('slow').html('<div class="alert alert-danger error-msg">' + error_msg + '</div>').delay(3000).fadeOut('slow');
-
+                        show('err', error_msg);
                     }
-                   setTimeout(function(){
-                    $("#js-contact-btn").attr("disabled", false);
-                }, 1000);
+                    done();
                 },
-                error: function(d) {
-                    $('#js-contact-result').fadeIn('slow').html('<div class="alert alert-danger error-msg"> Cannot access Server </div>').delay(3000).fadeOut('slow');
-                    setTimeout(function(){
-                    $("#js-contact-btn").attr("disabled", false);
-                }, 1000);
-               
+                error: function(xhr) {
+                    // php/contact.php explains what went wrong (invalid field, too many messages) in plain text
+                    var text = xhr.responseText && xhr.responseText.length < 200 && xhr.responseText.indexOf('<') === -1 ? xhr.responseText : error_msg;
+                    show('err', xhr.status ? text : 'Could not reach the server. Please check your connection.');
+                    done();
                 }
             });
             return false;

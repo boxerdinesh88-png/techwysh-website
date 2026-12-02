@@ -12,6 +12,7 @@ $m = array(
     'name'    => field('name', 100),
     'email'   => field('email', 150),
     'phone'   => field('phone', 30),
+    'subject' => field('subject', 60),
     'message' => field('message', 4000),
 );
 if ($m['name'] === '' || !filter_var($m['email'], FILTER_VALIDATE_EMAIL)

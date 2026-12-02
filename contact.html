@@ -64,6 +64,7 @@
                                     </div>
                                     
                                 </div>
+                                <a href="employee/" class="hdr-login"><i class="fa fa-user" aria-hidden="true"></i> Employee Login</a>
                                 <div class="social">
                                     <ul class="social-icons">
                                         <li><a href="https://www.linkedin.com/company/techwyshenergy/" target="_blank" rel="noopener" aria-label="Techwysh Energy on LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i></a></li>
@@ -128,6 +129,8 @@
 
                             <li><a href="contact.html"> CONTACT </a> </li>
 
+                            <li class="menu-employee"><a href="employee/"> Employee Login</a> </li>
+
                         </ul>
 
                     </div>
@@ -164,60 +167,90 @@
                 <section class="contact-form">
                     <div class="row form">
                         <div class="col-md-6">
-                            <h2 class="title-2"> Send us a message </h2>
-                            <form id="contact_form" class="form well-form" action="php/contact.php" method="post">
-                                <!-- Text input-->
-                                <div class="form-group">
-                                    <input name="name" placeholder="Full Name" class="form-control" type="text" required title="Please enter your full name">
+                            <div class="msg-card">
+                                <div class="msg-head">
+                                    <span class="eyebrow">Get in touch</span>
+                                    <h2>Send us a message</h2>
+                                    <p>Tell us about your requirement. Our team usually replies within one working day.</p>
                                 </div>
-                                <!-- Email input-->
-                                <div class="form-group">
-                                    <input name="email" placeholder="Email Address" class="form-control" type="email" required title="Please enter your email address" data-msg-email="Ouch, that doesn't look like an email">
+                                <form id="contact_form" class="msg-form" action="php/contact.php" method="post" data-redirect="thank-you.html">
+                                    <div class="msg-row">
+                                        <div class="form-group">
+                                            <label for="cf-name">Full name <b>*</b></label>
+                                            <div class="msg-input"><i class="fa fa-user" aria-hidden="true"></i><input id="cf-name" name="name" class="form-control" type="text" maxlength="100" placeholder="Your name" autocomplete="name" required title="Please enter your full name"></div>
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="cf-email">Email <b>*</b></label>
+                                            <div class="msg-input"><i class="fa fa-envelope-o" aria-hidden="true"></i><input id="cf-email" name="email" class="form-control" type="email" maxlength="150" placeholder="you@company.com" autocomplete="email" required title="Please enter your email address" data-msg-email="Please enter a valid email address"></div>
+                                        </div>
+                                    </div>
+                                    <div class="msg-row">
+                                        <div class="form-group">
+                                            <label for="cf-phone">Phone <b>*</b></label>
+                                            <div class="msg-input"><i class="fa fa-phone" aria-hidden="true"></i><input id="cf-phone" name="phone" class="form-control" type="tel" maxlength="20" placeholder="+91 98xxx xxxxx" autocomplete="tel" required title="Please enter your phone number"></div>
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="cf-subject">Subject</label>
+                                            <div class="msg-input"><i class="fa fa-tag" aria-hidden="true"></i><select id="cf-subject" name="subject" class="form-control"><option>General enquiry</option><option>Well testing &amp; flowback</option><option>Slickline services</option><option>Drilling &amp; workover</option><option>Wellhead maintenance</option><option>Manpower services</option><option>Products &amp; equipment</option><option>Careers</option><option>Other</option></select></div>
+                                        </div>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cf-message">How can we help? <b>*</b></label>
+                                        <textarea id="cf-message" class="form-control" name="message" rows="5" maxlength="4000" placeholder="Location, scope of work, timelines..." required data-rule-minlength="10" data-msg-minlength="Please write at least 10 characters" title="Please enter your message"></textarea>
+                                    </div>
+                                    <div class="hp-field" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+                                    <div class="msg-foot">
+                                        <p class="msg-privacy"><i class="fa fa-lock" aria-hidden="true"></i> Your details are only used to reply to your enquiry.</p>
+                                        <button type="submit" class="btn btn-primary msg-send" id="js-contact-btn"><i class="fa fa-paper-plane" aria-hidden="true"></i> <span>Send message</span></button>
+                                    </div>
+                                    <div id="js-contact-result" role="status" aria-live="polite" data-success-msg="Thank you! Your message has been sent. We will get back to you shortly." data-error-msg="Sorry, your message could not be sent. Please try again or email us."></div>
+                                </form>
+                                <div class="msg-direct">
+                                    <span>Prefer to talk?</span>
+                                    <a href="tel:+911140050611"><i class="fa fa-phone" aria-hidden="true"></i> +91-11-40050611</a>
+                                    <a href="mailto:info@techwysh.com"><i class="fa fa-envelope-o" aria-hidden="true"></i> info@techwysh.com</a>
                                 </div>
-
-                                <!-- Phone Number-->
-                                <div class="form-group">
-                                    <input name="phone" placeholder="Phone Number" class="form-control" type="text" data-rule-phoneUS="false" title="Please enter your phone number" data-msg-phoneUS="Ouch, that doesn't look like a valid phone number" required>
-                                </div>
-
-                                <!-- Text area -->
-                                <div class="form-group">
-                                    <textarea class="form-control" name="message" placeholder="Message" required data-rule-minlength="10" data-msg-minlength="Please enter atleast 10 characters" title="Please enter your message"></textarea>
-                                </div>
-                                <div class="hp-field" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
-                                <!-- Button -->
-                                <button type="submit" class="btn btn-block btn-warning" id="js-contact-btn"> SEND MESSAGE </button>
-
-                                <div id="js-contact-result" data-success-msg="Form submitted successfully." data-error-msg="Oops. Something went wrong."></div>
-
-                            </form>
+                            </div>
                         </div>
 
                         <div class="col-md-6 contact-map">
-                            <h2 class="title-2"> Address </h2>
-                            
-
-                            <!-- Google Map will load programatically inside this div. 
-                                You may change the Default Latitude and Longitude here. For multiple locations, change above.  -->
-
-                             <div class="contact-area-box">
-                                <h4 class="contact-title subtitle">Reg Office</h4>
-                                <div class="address"><i class="fa fa-map-marker" aria-hidden="true"></i>
-                                    <p>RTG-70, Shipra Royal Tower Market <br>Shipra Mall Road, Indirapuram <br>Ghaziabad, UP – 201014</p></div>
-
-									 <h4 class="contact-title subtitle">Base Office</h4>
-                                <div class="address"><i class="fa fa-map-marker" aria-hidden="true"></i>
-                                    <p>Uttarlai Bridge
-                                     <br>Near Ramdev Hotel, Barmer 
-                                     <br> Rajasthan 344001</p></div>
-
-									 <h4 class="contact-title subtitle">UAE Office</h4>
-                                <div class="address"><i class="fa fa-map-marker" aria-hidden="true"></i>
-                                    <p>11-0, Stadium Point
-                                     <br>Al Hebiah Fourth 
-                                     <br> Dubai</p></div> <br><br>
-                                
-                                
+                            <h2 class="title-2"> Our offices </h2>
+                            <div class="offices">
+                                <article class="office is-featured">
+                                    <span class="office-tag">Head office</span>
+                                    <h4>Corporate Office</h4>
+                                    <p class="office-city"><i class="fa fa-map-marker" aria-hidden="true"></i> Gurugram, Haryana</p>
+                                    <p class="office-address">C-880, Block C, Sushant Lok Phase I<br>Sector 43, Gurugram, Haryana 122009</p>
+                                    <a href="https://www.google.com/maps?q=28.4586645,77.0832873&amp;z=17" target="_blank" rel="noopener" class="office-link">View on map <i class="fa fa-long-arrow-right" aria-hidden="true"></i></a>
+                                </article>
+                                <article class="office">
+                                    <h4>Registered Office</h4>
+                                    <p class="office-city"><i class="fa fa-map-marker" aria-hidden="true"></i> Ghaziabad, Uttar Pradesh</p>
+                                    <p class="office-address">RTG-70, Shipra Royal Tower Market<br>Shipra Mall Road, Indirapuram, Ghaziabad 201014</p>
+                                    <a href="https://www.google.com/maps/search/?api=1&amp;query=RTG-70+Shipra+Royal+Tower+Market+Shipra+Mall+Road+Indirapuram+Ghaziabad+201014" target="_blank" rel="noopener" class="office-link">View on map <i class="fa fa-long-arrow-right" aria-hidden="true"></i></a>
+                                </article>
+                                <article class="office">
+                                    <h4>Ghaziabad Office</h4>
+                                    <p class="office-city"><i class="fa fa-map-marker" aria-hidden="true"></i> Ghaziabad, Uttar Pradesh</p>
+                                    <p class="office-address">2nd Floor, S-12, Aditya City Center<br>Vaibhav Khand, Indirapuram, Ghaziabad 201014</p>
+                                    <a href="https://www.google.com/maps/search/?api=1&amp;query=Aditya+City+Center+Vaibhav+Khand+Indirapuram+Ghaziabad+201014" target="_blank" rel="noopener" class="office-link">View on map <i class="fa fa-long-arrow-right" aria-hidden="true"></i></a>
+                                </article>
+                                <article class="office">
+                                    <h4>Base Office</h4>
+                                    <p class="office-city"><i class="fa fa-map-marker" aria-hidden="true"></i> Barmer, Rajasthan</p>
+                                    <p class="office-address">Uttarlai Bridge, Near Ramdev Hotel<br>Barmer, Rajasthan 344001</p>
+                                    <a href="https://www.google.com/maps/search/?api=1&amp;query=Uttarlai+Bridge+Near+Ramdev+Hotel+Barmer+Rajasthan+344001" target="_blank" rel="noopener" class="office-link">View on map <i class="fa fa-long-arrow-right" aria-hidden="true"></i></a>
+                                </article>
+                                <article class="office">
+                                    <h4>UAE Office</h4>
+                                    <p class="office-city"><i class="fa fa-map-marker" aria-hidden="true"></i> Dubai, UAE</p>
+                                    <p class="office-address">11-0, Stadium Point<br>Al Hebiah Fourth, Dubai</p>
+                                    <a href="https://www.google.com/maps/search/?api=1&amp;query=Stadium+Point+Al+Hebiah+Fourth+Dubai" target="_blank" rel="noopener" class="office-link">View on map <i class="fa fa-long-arrow-right" aria-hidden="true"></i></a>
+                                </article>
+                            </div>
+                            <div class="office-map">
+                                <iframe src="https://www.google.com/maps?q=28.4586645,77.0832873&amp;z=16&amp;output=embed" title="Techwysh Energy corporate office on Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+                                <span><i class="fa fa-map-marker" aria-hidden="true"></i> Corporate Office, Gurugram</span>
                             </div>
 
                         </div>
@@ -247,7 +280,7 @@
                     <div class="row pre-footer">
 
 
-                        <div class="col-md-4">
+                        <div class="col-md-3 col-sm-6">
 
 
                             <div class="contact-box">
@@ -259,12 +292,10 @@
                                 <div class="contact-details">
 
 
-                                    <h4 class="pre-footer-title">REG OFFICE</h4>
+                                    <h4 class="pre-footer-title">REGISTERED OFFICE</h4>
 
 
-                                    <p>RTG-70, Shipra Royal Tower Market <BR>Shipra Mall Road <BR>Indirapuram, Ghaziabad <BR>Uttar Pradesh – 201014
-
-                                        </p>
+                                    <p>RTG-70, Shipra Royal Tower Market <BR>Shipra Mall Road <BR>Indirapuram, Ghaziabad <BR>Uttar Pradesh – 201014 <BR><a href="https://www.google.com/maps/search/?api=1&amp;query=RTG-70+Shipra+Royal+Tower+Market+Shipra+Mall+Road+Indirapuram+Ghaziabad+201014" target="_blank" rel="noopener">View on map <i class="fa fa-external-link" aria-hidden="true"></i></a></p>
 
 
                                 </div>
@@ -279,7 +310,27 @@
 
 
 
-                        <div class="col-md-4">
+                        <div class="col-md-3 col-sm-6">
+                            <div class="contact-box">
+                                <i class="fa fa-map-marker" aria-hidden="true"></i>
+                                <div class="contact-details">
+                                    <h4 class="pre-footer-title">CORPORATE OFFICE</h4>
+                                    <p>C-880, Block C <BR>Sushant Lok Phase I, Sector 43 <BR>Gurugram, Haryana 122009 <BR><a href="https://www.google.com/maps?q=28.4586645,77.0832873&amp;z=17" target="_blank" rel="noopener">View on map <i class="fa fa-external-link" aria-hidden="true"></i></a></p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-3 col-sm-6">
+                            <div class="contact-box">
+                                <i class="fa fa-map-marker" aria-hidden="true"></i>
+                                <div class="contact-details">
+                                    <h4 class="pre-footer-title">GHAZIABAD OFFICE</h4>
+                                    <p>2nd Floor, S-12, Aditya City Center <BR>Vaibhav Khand, Indirapuram <BR>Ghaziabad, Uttar Pradesh 201014 <BR><a href="https://www.google.com/maps/search/?api=1&amp;query=Aditya+City+Center+Vaibhav+Khand+Indirapuram+Ghaziabad+201014" target="_blank" rel="noopener">View on map <i class="fa fa-external-link" aria-hidden="true"></i></a></p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-3 col-sm-6">
 
 
                             <div class="contact-box">
@@ -291,10 +342,10 @@
                                 <div class="contact-details">
 
 
-                                    <h4 class="pre-footer-title">BASE</h4>
+                                    <h4 class="pre-footer-title">BASE OFFICE</h4>
 
 
-                                    <p>Uttarlai Bridge <BR>Near Ramdev Hotel <BR>Barmer, Rajasthan 344001<BR><BR></p>
+                                    <p>Uttarlai Bridge <BR>Near Ramdev Hotel <BR>Barmer, Rajasthan 344001 <BR><a href="https://www.google.com/maps/search/?api=1&amp;query=Uttarlai+Bridge+Near+Ramdev+Hotel+Barmer+Rajasthan+344001" target="_blank" rel="noopener">View on map <i class="fa fa-external-link" aria-hidden="true"></i></a></p>
 
 
                                 </div>
@@ -309,7 +360,7 @@
 
 
 
-                        <div class="col-md-4">
+                        <div class="col-md-3 col-sm-6">
 
 
                             <div class="contact-box">
@@ -321,10 +372,10 @@
                                 <div class="contact-details">
 
 
-                                    <h4 class="pre-footer-title">UAE OFFICE:</h4>
+                                    <h4 class="pre-footer-title">UAE OFFICE</h4>
 
 
-                                    <p>11-0, Stadium Point<Br>Al Hebiah Fourth <Br>Dubai<BR><BR></p>
+                                    <p>11-0, Stadium Point<Br>Al Hebiah Fourth <Br>Dubai <BR><a href="https://www.google.com/maps/search/?api=1&amp;query=Stadium+Point+Al+Hebiah+Fourth+Dubai" target="_blank" rel="noopener">View on map <i class="fa fa-external-link" aria-hidden="true"></i></a></p>
 
 
                                 </div>
@@ -403,7 +454,6 @@ India. Techwysh is serving in the field of oil & gas industry operations viz. </
                                     <li><a href="products.html">Products</a></li>
                                     <li><a href="careers.php">Careers</a></li>
                                     <li><a href="blog.php">Blog</a></li>
-                                    <li><a href="employee/">Employee Login</a></li>
 
 
                                     <li><a href="contact.html">Contact</a></li>

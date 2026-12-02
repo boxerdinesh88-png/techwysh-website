@@ -138,6 +138,16 @@
         });
     });
 
+    // Thank-you page: greet the visitor by first name (kept by js/contact.js for this tab only, then forgotten).
+    var thanksName = document.querySelector("[data-thanks-name]");
+    if (thanksName) {
+        try {
+            var first = sessionStorage.getItem("tw_contact_name");
+            if (first) thanksName.textContent = ", " + first; // text only, never HTML
+            sessionStorage.removeItem("tw_contact_name");
+        } catch (e) { /* storage blocked: plain "Thank you!" */ }
+    }
+
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;
 

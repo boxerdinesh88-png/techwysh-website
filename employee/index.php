@@ -76,6 +76,7 @@ if (!$me) {
     <p class="auth-help"><i class="fa fa-shield"></i> Your details and documents are encrypted and visible only to Techwysh HR.</p>
     <a class="auth-back" href="../index.html"><i class="fa fa-arrow-left"></i> Back to website</a>
 </main>
+<script src="../admin/admin.js"></script>
 </body></html><?php
     exit;
 }

@@ -103,6 +103,7 @@ if (!$signed_in) {
     </form>
     <a class="auth-back" href="../index.html"><i class="fa fa-arrow-left"></i> Back to website</a>
 </main>
+<script src="admin.js"></script>
 </body></html><?php
     exit;
 }
@@ -134,7 +135,7 @@ if (isset($_GET['export']) && in_array($_GET['export'], array('applications', 'm
     $cols = $kind === 'applications'
         ? array('created' => 'Received', 'name' => 'Name', 'email' => 'Email', 'phone' => 'Phone', 'position' => 'Position',
                 'experience' => 'Experience', 'location' => 'Location', 'status' => 'Status', 'message' => 'Cover note')
-        : array('created' => 'Received', 'name' => 'Name', 'email' => 'Email', 'phone' => 'Phone', 'status' => 'Status', 'message' => 'Message');
+        : array('created' => 'Received', 'name' => 'Name', 'email' => 'Email', 'phone' => 'Phone', 'status' => 'Status', 'subject' => 'Subject', 'message' => 'Message');
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="techwysh-' . $kind . '-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
@@ -734,7 +735,7 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <tr class="<?= $m['status'] === 'new' ? 'is-new' : '' ?>">
                             <td><strong><?= h($m['name']) ?></strong>
                                 <div class="sub"><a href="mailto:<?= h($m['email']) ?>"><?= h($m['email']) ?></a><br><a href="tel:<?= h(preg_replace('/[^0-9+]/', '', $m['phone'])) ?>"><?= h($m['phone']) ?></a></div></td>
-                            <td class="msg-cell"><?= nl2br(h($m['message'])) ?></td>
+                            <td class="msg-cell"><?php if (!empty($m['subject'])): ?><span class="msg-subject"><?= h($m['subject']) ?></span><?php endif; ?><?= nl2br(h($m['message'])) ?></td>
                             <td class="nowrap"><?= fmt_date($m['created']) ?><div class="sub"><?= date('h:i A', $m['created']) ?></div></td>
                             <td><?= status_pill($m['status'], $MSG_STATUS) ?></td>
                             <td class="r nowrap">

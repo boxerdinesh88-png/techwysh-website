@@ -76,6 +76,7 @@
                                     </div>
                                     
                                 </div>
+                                <a href="employee/" class="hdr-login"><i class="fa fa-user" aria-hidden="true"></i> Employee Login</a>
                                 <div class="social">
                                     <ul class="social-icons">
                                         <li><a href="https://www.linkedin.com/company/techwyshenergy/" target="_blank" rel="noopener" aria-label="Techwysh Energy on LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i></a></li>
@@ -139,6 +140,8 @@
                             <li><a href="blog.php"> Blog</a> </li>
 
                             <li><a href="contact.html"> CONTACT </a> </li>
+
+                            <li class="menu-employee"><a href="employee/"> Employee Login</a> </li>
 
                         </ul>
 
