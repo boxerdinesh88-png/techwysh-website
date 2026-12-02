@@ -92,6 +92,42 @@
         document.addEventListener("click", function (e) { if (!input.parentNode.contains(e.target)) pop.hidden = true; });
     });
 
+    // Employee: read the QR on the Aadhaar photo (browser's own BarcodeDetector, e.g. Chrome on Android), then upload.
+    // The server compares the card's data with the form. Without a QR reader the file is uploaded and HR checks it.
+    var encodeAadhaarQr = function (raw) {
+        if (/^\d{100,}$/.test(raw) && window.BigInt) { // secure QR: a huge decimal number holding gzip bytes
+            var hex = window.BigInt(raw).toString(16), bin = "";
+            if (hex.length % 2) hex = "0" + hex;
+            for (var i = 0; i < hex.length; i += 2) bin += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+            return "B64:" + btoa(bin);
+        }
+        if (/uid=|name=/.test(raw)) return "XML:" + raw; // older cards
+        return "";
+    };
+    Array.prototype.forEach.call(document.querySelectorAll("[data-aadhaar-scan]"), function (input) {
+        input.addEventListener("change", function () {
+            var form = input.form, file = input.files && input.files[0], label = input.closest("label");
+            if (!file) return;
+            var send = function (payload, supported) {
+                form.querySelector("[name=aadhaar_qr]").value = payload || "";
+                form.querySelector("[name=qr_support]").value = supported ? "1" : "";
+                form.submit();
+            };
+            if (label) { label.classList.add("is-busy"); label.querySelector("span").textContent = "Checking..."; }
+            if (!("BarcodeDetector" in window) || !window.createImageBitmap || !/^image\//.test(file.type)) return send("", false);
+            window.BarcodeDetector.getSupportedFormats().then(function (formats) {
+                if (formats.indexOf("qr_code") === -1) return send("", false);
+                return createImageBitmap(file)
+                    .then(function (img) { return new window.BarcodeDetector({ formats: ["qr_code"] }).detect(img); })
+                    .then(function (codes) {
+                        var raw = "";
+                        codes.forEach(function (c) { if (c.rawValue.length > raw.length) raw = c.rawValue; });
+                        send(encodeAadhaarQr(raw), true);
+                    });
+            }).catch(function () { send("", true); });
+        });
+    });
+
     // Admin: username follows the name ("Aamir Ghazali" -> "aamir.ghazali") until HR types their own.
     // Same rule as emp_username_base() in inc/employees.php; the server adds a number if it is taken.
     Array.prototype.forEach.call(document.querySelectorAll("[data-username-from]"), function (user) {

@@ -96,7 +96,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: index.php');
         exit;
     }
-    if ($locked) back('done', 'Your form is already submitted. Contact HR if something needs to change.', 'err');
+    // after submitting, only documents HR has asked for can still be uploaded
+    if ($locked && !($action === 'upload_doc' && field('req', 20) !== '')) {
+        back('done', 'Your form is already submitted. Contact HR if something needs to change.', 'err');
+    }
 
     switch ($action) {
         case 'save_form':
@@ -119,8 +122,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             back(isset($_POST['next']) ? 'docs' : 'form', 'Your details were saved.');
 
         case 'upload_doc':
-            $err = emp_add_doc($me, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null);
-            back('docs', $err !== '' ? $err : 'Document uploaded.', $err !== '' ? 'err' : 'ok');
+            $added = null;
+            $err = emp_add_doc($me, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null, field('req', 20), $added);
+            if ($err !== '') back($locked ? 'done' : 'docs', $err, 'err');
+            if ($added['type'] === 'aadhaar') { // compare the card's QR with the form
+                $scan = emp_aadhaar_scan_save($me['id'], $added['id'], field('aadhaar_qr', 20000), field('qr_support', 1) === '1');
+                $check = emp_aadhaar_result(emp_find($me['id']), emp_form($me));
+                if ($check['status'] === 'match') back('docs', 'Aadhaar uploaded and checked: your details match the card.');
+                if ($check['status'] === 'mismatch') back('docs', 'Aadhaar uploaded, but some details do not match the card: '
+                    . implode(' ', $check['issues']) . ' Please correct them in "Your details".', 'err');
+                if ($scan === 'unreadable') back('docs', 'Aadhaar uploaded, but its QR code could not be read. For an automatic check, add a clear photo of the side with the QR code. Otherwise HR will check it.', 'err');
+                back('docs', 'Aadhaar uploaded. HR will check it against your details (automatic checking works in Chrome on Android phones).');
+            }
+            back($locked ? 'done' : 'docs', 'Document uploaded. Thank you!');
 
         case 'delete_doc':
             back('docs', emp_remove_doc($me, field('doc', 20)) ? 'Document removed.' : 'Document not found.');
@@ -145,12 +159,21 @@ $form = emp_form($me);
 $errors = array();
 if (isset($_SESSION['form_input'])) { $form = array_merge($form, $_SESSION['form_input']); $errors = $_SESSION['form_errors']; }
 unset($_SESSION['form_input'], $_SESSION['form_errors']);
+$aadhaar = emp_aadhaar_result($me, emp_form($me));
+foreach ($aadhaar['issues'] + $aadhaar['warnings'] as $k => $msg) if (!isset($errors[$k])) $errors[$k] = $msg;
 $flash = isset($_SESSION['flash']) ? $_SESSION['flash'] : null; unset($_SESSION['flash']);
 $missing = emp_missing($me, emp_form($me));
 $steps = array('form' => 'Your details', 'docs' => 'Documents', 'submit' => 'Review & submit');
 $step = $locked ? 'done' : (isset($_GET['step']) && isset($steps[$_GET['step']]) ? $_GET['step'] : 'form');
 $details_done = !emp_validate(emp_form($me), true);
 $doc_types = emp_doc_types();
+$requests = !empty($me['requests']) ? array_reverse($me['requests']) : array();
+$open_requests = emp_open_requests($me);
+$hr_asked = array(); // checklist documents HR made required for this person (newest request wins)
+foreach ($requests as $r) if ($r['type'] !== 'other' && !isset($hr_asked[$r['type']])) $hr_asked[$r['type']] = $r;
+// on the documents step those show inside the checklist; the card lists the rest
+$card_reqs = $locked ? $requests : array_values(array_filter($requests, function ($r) { return $r['type'] === 'other'; }));
+$card_open = count(array_filter($card_reqs, function ($r) { return $r['status'] === 'open'; }));
 $have = array();
 foreach ($me['docs'] as $d) $have[$d['type']][] = $d;
 $docs_done = true;
@@ -210,6 +233,37 @@ function input_for($key, $f, $value, $error)
 <?php if ($flash): ?>
     <div class="note note-<?= h($flash[0]) ?>" role="status"><?= h($flash[1]) ?></div>
 <?php endif; ?>
+<?php if ($open_requests && $step !== 'docs' && $step !== 'done'): ?>
+    <div class="note note-warn"><i class="fa fa-bell"></i> HR has requested <?= count($open_requests) ?> document<?= count($open_requests) > 1 ? 's' : '' ?>.
+        <a href="index.php?step=docs">Upload now</a></div>
+<?php endif; ?>
+<?php ob_start(); if ($card_reqs): ?>
+    <section class="card req-card">
+        <div class="card-head"><h2><i class="fa fa-bell"></i> Requested by HR</h2>
+            <?php if ($card_open): ?><span class="pill pill-submitted"><?= $card_open ?> pending</span><?php endif; ?></div>
+        <ul class="doc-list">
+        <?php foreach ($card_reqs as $r): ?>
+            <li class="<?= $r['status'] === 'done' ? 'is-done' : '' ?>">
+                <div class="doc-name">
+                    <i class="fa <?= $r['status'] === 'done' ? 'fa-check-circle' : 'fa-circle-o' ?>" aria-hidden="true"></i>
+                    <div><strong><?= h(emp_request_label($r)) ?></strong>
+                        <?= $r['status'] === 'done' ? '<span class="pill pill-verified">Received</span>' : '<span class="pill pill-new">Requested ' . fmt_date($r['created']) . '</span>' ?>
+                        <?php if ($r['note'] !== ''): ?><p class="req-note"><?= h($r['note']) ?></p><?php endif; ?>
+                    </div>
+                </div>
+                <?php if ($r['status'] === 'open'): ?>
+                <form method="post" action="index.php?step=<?= $locked ? 'done' : 'docs' ?>" enctype="multipart/form-data" class="doc-upload"><?= csrf_field() ?>
+                    <input type="hidden" name="action" value="upload_doc"><input type="hidden" name="req" value="<?= h($r['id']) ?>">
+                    <label class="btn btn-primary btn-sm file-btn"><i class="fa fa-upload"></i> Upload
+                        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" data-autosubmit></label>
+                    <noscript><button type="submit" class="btn btn-sm btn-primary">Send</button></noscript>
+                </form>
+                <?php endif; ?>
+            </li>
+        <?php endforeach; ?>
+        </ul>
+    </section>
+<?php endif; $req_card = ob_get_clean(); if ($step === 'done') echo $req_card; ?>
 
 <?php if ($step === 'done'): ?>
     <section class="card done-card">
@@ -257,6 +311,7 @@ function input_for($key, $f, $value, $error)
     </form>
 
 <?php elseif ($step === 'docs'): ?>
+    <?= $req_card ?>
     <section class="card">
         <div class="card-head"><h2><span class="sec-letter">I</span> Document checklist</h2></div>
         <p class="muted small">Upload a clear scan or photo of each document: PDF, JPG or PNG, up to <?= EMP_DOC_MAX / 1048576 ?> MB each. You can add more than one file for a document (for example, several certificates).</p>
@@ -265,7 +320,17 @@ function input_for($key, $f, $value, $error)
             <li class="<?= !empty($have[$type]) ? 'is-done' : '' ?>">
                 <div class="doc-name">
                     <i class="fa <?= !empty($have[$type]) ? 'fa-check-circle' : 'fa-circle-o' ?>" aria-hidden="true"></i>
-                    <div><strong><?= h($t[0]) ?></strong> <?= $t[1] ? '<span class="pill pill-new">Required</span>' : '<span class="pill pill-rejected">If applicable</span>' ?>
+                    <div><strong><?= h($t[0]) ?></strong> <?= $t[1] ? '<span class="pill pill-new">Required</span>' : (isset($hr_asked[$type]) ? '<span class="pill pill-new">Required by HR</span>' : '<span class="pill pill-rejected">If applicable</span>') ?>
+                        <?php if (isset($hr_asked[$type]) && $hr_asked[$type]['note'] !== ''): ?><p class="req-note"><?= h($hr_asked[$type]['note']) ?></p><?php endif; ?>
+                        <?php if ($type === 'aadhaar'): ?>
+                        <p class="aadhaar-check is-<?= h($aadhaar['status']) ?>"><?php
+                            $msg = array('none' => '<i class="fa fa-qrcode"></i> Upload a photo of the side with the QR code: your name, date of birth and Aadhaar number are checked against it automatically.',
+                                'match' => '<i class="fa fa-check-circle"></i> Checked with the card&rsquo;s QR code: your details match.',
+                                'mismatch' => '<i class="fa fa-exclamation-triangle"></i> Does not match the card: ' . h(implode(' ', $aadhaar['issues'])) . ' <a href="index.php?step=form">Correct your details</a>',
+                                'unreadable' => '<i class="fa fa-exclamation-circle"></i> The QR code could not be read. Add a clear, straight photo of the side with the QR code, or HR will check it.',
+                                'unsupported' => '<i class="fa fa-info-circle"></i> Uploaded. HR will check it (automatic checking works in Chrome on Android phones).');
+                            echo $msg[$aadhaar['status']]; ?></p>
+                        <?php endif; ?>
                         <?php if (!empty($have[$type])): ?><ul class="doc-files">
                             <?php foreach ($have[$type] as $d): ?>
                             <li><i class="fa <?= $d['ext'] === 'pdf' ? 'fa-file-pdf-o' : 'fa-file-image-o' ?>"></i> <?= h($d['name']) ?> <span class="muted">(<?= max(1, round($d['size'] / 1024)) ?> KB)</span>
@@ -277,8 +342,9 @@ function input_for($key, $f, $value, $error)
                 </div>
                 <form method="post" action="index.php?step=docs" enctype="multipart/form-data" class="doc-upload"><?= csrf_field() ?>
                     <input type="hidden" name="action" value="upload_doc"><input type="hidden" name="type" value="<?= $type ?>">
-                    <label class="btn btn-light btn-sm file-btn"><i class="fa fa-upload"></i> <?= !empty($have[$type]) ? 'Add another' : 'Upload' ?>
-                        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" data-autosubmit></label>
+                    <?php if ($type === 'aadhaar'): ?><input type="hidden" name="aadhaar_qr" value=""><input type="hidden" name="qr_support" value=""><?php endif; ?>
+                    <label class="btn btn-light btn-sm file-btn"><i class="fa fa-upload"></i> <span><?= !empty($have[$type]) ? 'Add another' : 'Upload' ?></span>
+                        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" <?= $type === 'aadhaar' ? 'data-aadhaar-scan' : 'data-autosubmit' ?>></label>
                     <noscript><button type="submit" class="btn btn-sm btn-primary">Send</button></noscript>
                 </form>
             </li>

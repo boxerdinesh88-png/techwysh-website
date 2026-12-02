@@ -79,8 +79,6 @@ function emp_sections()
             'airport' => array('Nearest Airport', 'text', 0),
             'coverall_size' => array('Coverall Size', 'select', 0, array('S', 'M', 'L', 'XL', 'XXL', 'XXXL')),
             'shoe_size' => array('Safety Shoe Size', 'text', 0),
-            'cairn_induction' => array('Cairn Induction Completed', 'select', 0, $yn),
-            'cairn_card' => array('Cairn Access Card No.', 'text', 0),
             'pcc' => array('Police Clearance Certificate (PCC) Available', 'select', 0, $yn),
         )),
     );
@@ -101,7 +99,6 @@ function emp_doc_types()
         'esic' => array('ESIC Details', 0),
         'photo' => array('Passport Size Photograph', 1),
         'pcc' => array('Police Clearance Certificate', 0),
-        'cairn' => array('Cairn Induction Documents', 0),
     );
 }
 
@@ -138,7 +135,7 @@ function emp_validate($form, $strict)
                 case 'pin': $ok = (bool)preg_match('/^\d{6}$/', $v); break;
                 case 'mobile': $ok = (bool)preg_match('/^\+?[0-9][0-9\s-]{8,14}$/', $v); break;
                 case 'email': $ok = (bool)filter_var($v, FILTER_VALIDATE_EMAIL); break;
-                case 'aadhaar': $ok = (bool)preg_match('/^\d{12}$/', $v); break;
+                case 'aadhaar': $ok = (bool)preg_match('/^[2-9]\d{11}$/', $v) && emp_verhoeff_ok($v); break;
                 case 'pan': $ok = (bool)preg_match('/^[A-Z]{5}\d{4}[A-Z]$/', $v); break;
                 case 'ifsc': $ok = (bool)preg_match('/^[A-Z]{4}0[A-Z0-9]{6}$/', $v); break;
                 case 'account': $ok = (bool)preg_match('/^\d{6,18}$/', $v); break;
@@ -148,6 +145,19 @@ function emp_validate($form, $strict)
         }
     }
     return $errors;
+}
+
+/** Aadhaar numbers end in a Verhoeff check digit, so most typing mistakes (one wrong or two swapped digits) are caught. */
+function emp_verhoeff_ok($num)
+{
+    static $d = array(array(0,1,2,3,4,5,6,7,8,9), array(1,2,3,4,0,6,7,8,9,5), array(2,3,4,0,1,7,8,9,5,6), array(3,4,0,1,2,8,9,5,6,7),
+        array(4,0,1,2,3,9,5,6,7,8), array(5,9,8,7,6,0,4,3,2,1), array(6,5,9,8,7,1,0,4,3,2), array(7,6,5,9,8,2,1,0,4,3),
+        array(8,7,6,5,9,3,2,1,0,4), array(9,8,7,6,5,4,3,2,1,0));
+    static $p = array(array(0,1,2,3,4,5,6,7,8,9), array(1,5,7,6,2,8,3,0,9,4), array(5,8,0,3,7,9,6,1,4,2), array(8,9,1,6,0,4,3,5,2,7),
+        array(9,4,5,3,1,2,6,8,7,0), array(4,2,8,6,5,7,3,9,0,1), array(2,7,9,3,8,0,6,4,1,5), array(7,0,4,6,9,1,3,2,5,8));
+    $c = 0;
+    foreach (array_reverse(str_split($num)) as $i => $digit) $c = $d[$c][$p[$i % 8][(int)$digit]];
+    return $c === 0;
 }
 
 // ---------- Encryption at rest ----------
@@ -286,7 +296,141 @@ function emp_missing($e, $form)
     $have = array();
     foreach ($e['docs'] as $d) $have[$d['type']] = true;
     foreach (emp_doc_types() as $type => $t) if ($t[1] && empty($have[$type])) $missing[] = $t[0] . ' (document) is required.';
+    foreach (emp_open_requests($e) as $req) $missing[] = 'Requested by HR: ' . emp_request_label($req) . '.';
+    $aadhaar = emp_aadhaar_result($e, $form);
+    foreach ($aadhaar['issues'] as $msg) $missing[] = 'Aadhaar check: ' . $msg;
     return $missing;
+}
+
+// ---------- Document requests (HR asks one employee for a specific document) ----------
+
+// ---------- Aadhaar QR check ----------
+// The phone reads the QR on the Aadhaar card (js: BarcodeDetector) and sends its content with the upload:
+// "B64:<bytes>" for the secure QR (gzip, fields split by byte 255) or "XML:<text>" for the old QR.
+// This is a comparison with the card's own data, not an online UIDAI verification.
+
+/** Card data from the QR, or null if it cannot be read or looks wrong. */
+function emp_parse_aadhaar_qr($payload)
+{
+    $q = null;
+    if (strpos($payload, 'XML:') === 0) {
+        if (!preg_match_all('/(\w+)="([^"]*)"/', substr($payload, 4), $m)) return null; // attributes only, no XML parser
+        $a = array();
+        foreach ($m[1] as $i => $k) $a[strtolower($k)] = html_entity_decode($m[2][$i], ENT_QUOTES, 'UTF-8');
+        $get = function ($k) use ($a) { return isset($a[$k]) ? trim($a[$k]) : ''; };
+        $uid = preg_replace('/\D/', '', $get('uid'));
+        $q = array('name' => $get('name'), 'dob' => $get('dob') !== '' ? $get('dob') : $get('yob'), 'gender' => $get('gender'),
+                   'careof' => $get('co'), 'vtc' => $get('vtc'), 'district' => $get('dist'), 'state' => $get('state'),
+                   'pin' => $get('pc'), 'last4' => strlen($uid) >= 4 ? substr($uid, -4) : '');
+    } elseif (strpos($payload, 'B64:') === 0) {
+        $bin = base64_decode(substr($payload, 4), true);
+        if ($bin === false || $bin === '') return null;
+        $raw = @gzdecode($bin);
+        if ($raw === false) $raw = @gzinflate($bin);
+        if ($raw === false) $raw = @gzuncompress($bin);
+        if (!$raw) return null;
+        $p = explode("\xFF", $raw);
+        $o = preg_match('/^V\d+$/', $p[0]) ? 1 : 0; // newer cards start with a version field
+        if (count($p) < $o + 16) return null;
+        $t = function ($i) use ($p, $o) { return trim(mb_convert_encoding($p[$o + $i], 'UTF-8', 'ISO-8859-1')); };
+        // order of fields in UIDAI's secure QR: indicator, reference id (starts with the last 4 Aadhaar digits), name, DOB,
+        // gender, care of, district, landmark, house, location, PIN, post office, state, street, sub-district, village/town
+        $q = array('name' => $t(2), 'dob' => $t(3), 'gender' => $t(4), 'careof' => $t(5), 'district' => $t(6), 'pin' => $t(10),
+                   'state' => $t(12), 'vtc' => $t(15), 'last4' => substr($t(1), 0, 4));
+    }
+    if (!$q || $q['name'] === '') return null;
+    // sanity checks: if the layout is not what we expect, report "could not read" rather than a false mismatch
+    if (preg_match('/^(\d{2})[-\/](\d{2})[-\/](\d{4})$/', $q['dob'], $d)) $q['dob'] = "$d[3]-$d[2]-$d[1]";
+    elseif (!preg_match('/^\d{4}$/', $q['dob'])) return null;
+    $g = array('M' => 'Male', 'F' => 'Female', 'T' => 'Other', 'MALE' => 'Male', 'FEMALE' => 'Female');
+    if (!isset($g[strtoupper($q['gender'])])) return null;
+    $q['gender'] = $g[strtoupper($q['gender'])];
+    if ($q['pin'] !== '' && !preg_match('/^\d{6}$/', $q['pin'])) return null;
+    if ($q['last4'] !== '' && !preg_match('/^\d{4}$/', $q['last4'])) $q['last4'] = '';
+    return $q;
+}
+
+/** Saves what the phone read from an uploaded Aadhaar. Returns read / unreadable / unsupported. */
+function emp_aadhaar_scan_save($emp_id, $doc_id, $payload, $supported)
+{
+    $data = $payload !== '' ? emp_parse_aadhaar_qr($payload) : null;
+    $status = $data ? 'read' : ($supported ? 'unreadable' : 'unsupported');
+    emp_update($emp_id, function ($r) use ($data, $status, $doc_id) {
+        // keep a good scan when another Aadhaar file without a QR (e.g. the front side) is added
+        if ($status !== 'read' && !empty($r['aadhaar_scan']) && $r['aadhaar_scan']['status'] === 'read') return $r;
+        $r['aadhaar_scan'] = array('status' => $status, 'doc' => $doc_id, 'time' => time());
+        if ($data) $r['aadhaar_scan']['data'] = base64_encode(emp_encrypt(json_encode($data)));
+        return $r;
+    });
+    return $status;
+}
+
+/** Compares the form with the scanned card. status: none, unsupported, unreadable, match or mismatch. */
+function emp_aadhaar_result($e, $form)
+{
+    if (empty($e['aadhaar_scan'])) return array('status' => 'none', 'issues' => array(), 'warnings' => array(), 'qr' => null);
+    $s = $e['aadhaar_scan'];
+    if ($s['status'] !== 'read') return array('status' => $s['status'], 'issues' => array(), 'warnings' => array(), 'qr' => null);
+    $q = json_decode(emp_decrypt(base64_decode($s['data'])), true);
+    $norm = function ($v) { return trim(preg_replace('/[^a-z]+/', ' ', strtolower($v))); };
+    $issues = array(); $warnings = array();
+    if (!empty($form['full_name']) && $norm($form['full_name']) !== $norm($q['name'])) {
+        $issues['full_name'] = 'Name does not match your Aadhaar card, which says "' . $q['name'] . '".';
+    }
+    if (!empty($form['dob'])) {
+        $ok = strlen($q['dob']) === 4 ? substr($form['dob'], 0, 4) === $q['dob'] : $form['dob'] === $q['dob'];
+        if (!$ok) $issues['dob'] = 'Date of birth does not match your Aadhaar card ('
+            . (strlen($q['dob']) === 4 ? 'year ' . $q['dob'] : date('d-m-Y', strtotime($q['dob']))) . ').';
+    }
+    if (!empty($form['gender']) && $form['gender'] !== $q['gender']) $issues['gender'] = 'Gender does not match your Aadhaar card (' . $q['gender'] . ').';
+    if (!empty($form['aadhaar']) && $q['last4'] !== '' && substr($form['aadhaar'], -4) !== $q['last4']) {
+        $issues['aadhaar'] = 'Aadhaar number does not match the card (the card number ends in ' . $q['last4'] . ').';
+    }
+    if ($q['pin'] !== '' && (!empty($form['present_pin']) || !empty($form['perm_pin']))
+        && $q['pin'] !== (isset($form['present_pin']) ? $form['present_pin'] : '') && $q['pin'] !== (isset($form['perm_pin']) ? $form['perm_pin'] : '')) {
+        $warnings['perm_pin'] = 'PIN on the Aadhaar card is ' . $q['pin'] . ' (your address may have changed; HR will check).';
+    }
+    return array('status' => $issues ? 'mismatch' : 'match', 'issues' => $issues, 'warnings' => $warnings, 'qr' => $q);
+}
+
+/** HR's name for the document: a checklist item, or the name HR typed for "other". */
+function emp_request_label($req)
+{
+    $types = emp_doc_types();
+    return $req['type'] === 'other' ? $req['label'] : $types[$req['type']][0];
+}
+
+/** Requests from the admin's tick boxes (req_types[]), the "Other" name (req_other) and one note (req_note). */
+function emp_requests_from_post()
+{
+    $types = emp_doc_types();
+    $note = field('req_note', 300);
+    $out = array();
+    $ticked = isset($_POST['req_types']) && is_array($_POST['req_types']) ? $_POST['req_types'] : array();
+    foreach ($ticked as $t) {
+        if (is_string($t) && isset($types[$t]) && empty($types[$t][2])) {
+            $out[$t] = array('id' => new_id(), 'type' => $t, 'label' => '', 'note' => $note, 'status' => 'open', 'created' => time());
+        }
+    }
+    $other = field('req_other', 80);
+    if ($other !== '') $out[] = array('id' => new_id(), 'type' => 'other', 'label' => $other, 'note' => $note, 'status' => 'open', 'created' => time());
+    return array_values($out);
+}
+
+/** Adds requests to a record, skipping a checklist document that is already being asked for. */
+function emp_merge_requests($e, $reqs)
+{
+    $open = array();
+    foreach (emp_open_requests($e) as $r) if ($r['type'] !== 'other') $open[$r['type']] = true;
+    foreach ($reqs as $r) if ($r['type'] === 'other' || empty($open[$r['type']])) $e['requests'][] = $r;
+    return $e;
+}
+
+function emp_open_requests($e)
+{
+    $open = array();
+    if (!empty($e['requests'])) foreach ($e['requests'] as $r) if ($r['status'] === 'open') $open[] = $r;
+    return $open;
 }
 
 // ---------- Documents ----------
@@ -294,10 +438,19 @@ function emp_missing($e, $form)
 function emp_dir($e) { return EMP_DOC_DIR . '/' . $e['id']; }
 
 /** Validates and stores one uploaded document, encrypted. Returns '' on success or an error message. */
-function emp_add_doc($e, $type, $file)
+function emp_add_doc($e, $type, $file, $req_id = '', &$added = null)
 {
     $types = emp_doc_types();
-    if (!isset($types[$type]) || !empty($types[$type][2])) return 'Unknown document type.';
+    $req = null;
+    if ($req_id !== '') { // upload for something HR requested: the request decides the type
+        foreach (emp_open_requests($e) as $r) if ($r['id'] === $req_id) $req = $r;
+        if (!$req) return 'This request is no longer open.';
+        $type = $req['type'];
+    } elseif (!isset($types[$type]) || !empty($types[$type][2])) {
+        return 'Unknown document type.';
+    } else { // uploading a checklist document HR asked for (e.g. Passport) also answers that request
+        foreach (emp_open_requests($e) as $r) if ($r['type'] === $type && !$req) $req = $r;
+    }
     $problem = upload_problem($file, EMP_DOC_MAX);
     if ($problem === 'none') return 'Please choose a file to upload.';
     if ($problem !== '') return $problem;
@@ -314,10 +467,15 @@ function emp_add_doc($e, $type, $file)
 
     $doc = array('id' => new_id(), 'type' => $type, 'ext' => $ext, 'size' => strlen($data), 'uploaded' => time(),
                  'name' => substr(preg_replace('/[^A-Za-z0-9._ -]+/', '_', pathinfo($file['name'], PATHINFO_FILENAME)), 0, 60) . '.' . $ext);
+    if ($req) { $doc['req'] = $req['id']; $doc['label'] = emp_request_label($req); }
+    $added = $doc;
     if (!is_dir(emp_dir($e))) mkdir(emp_dir($e), 0755, true);
     if (file_put_contents(emp_dir($e) . '/' . $doc['id'] . '.bin', emp_encrypt($data), LOCK_EX) === false) return 'Could not save the file, please try again.';
     emp_update($e['id'], function ($r) use ($doc) {
         $r['docs'][] = $doc;
+        if (!empty($doc['req'])) {
+            foreach ($r['requests'] as $i => $q) if ($q['id'] === $doc['req']) { $r['requests'][$i]['status'] = 'done'; $r['requests'][$i]['done'] = time(); }
+        }
         if ($r['status'] === 'pending') $r['status'] = 'draft';
         $r['updated'] = time();
         return $r;
@@ -339,6 +497,14 @@ function emp_remove_doc($e, $doc_id)
     emp_update($e['id'], function ($r) use ($doc_id, &$removed) {
         foreach ($r['docs'] as $i => $d) if ($d['id'] === $doc_id) { $removed = $d; unset($r['docs'][$i]); }
         $r['docs'] = array_values($r['docs']);
+        if ($removed && !empty($r['aadhaar_scan']) && $r['aadhaar_scan']['doc'] === $removed['id']) unset($r['aadhaar_scan']);
+        if ($removed && !empty($removed['req'])) { // the request is open again once none of its files are left
+            $left = false;
+            foreach ($r['docs'] as $d) if (!empty($d['req']) && $d['req'] === $removed['req']) $left = true;
+            if (!$left && !empty($r['requests'])) {
+                foreach ($r['requests'] as $i => $q) if ($q['id'] === $removed['req']) { $r['requests'][$i]['status'] = 'open'; unset($r['requests'][$i]['done']); }
+            }
+        }
         $r['updated'] = time();
         return $r;
     });
@@ -359,9 +525,9 @@ function emp_doc_filenames($e)
     $seen = array();
     $names = array();
     foreach ($e['docs'] as $d) {
-        $seen[$d['type']] = isset($seen[$d['type']]) ? $seen[$d['type']] + 1 : 1;
-        $label = preg_replace('/[^A-Za-z0-9 ()-]+/', '', str_replace('/', '-', $types[$d['type']][0]));
-        $names[$d['id']] = $label . ($seen[$d['type']] > 1 ? ' ' . $seen[$d['type']] : '') . '.' . $d['ext'];
+        $label = preg_replace('/[^A-Za-z0-9 ()-]+/', '', str_replace('/', '-', !empty($d['label']) ? $d['label'] : $types[$d['type']][0]));
+        $seen[$label] = isset($seen[$label]) ? $seen[$label] + 1 : 1;
+        $names[$d['id']] = $label . ($seen[$label] > 1 ? ' ' . $seen[$label] : '') . '.' . $d['ext'];
     }
     return $names;
 }
@@ -416,6 +582,10 @@ function emp_form_tables($e, $form)
     foreach (emp_doc_types() as $type => $t) {
         if (!empty($t[2])) continue;
         $html .= '<tr><td class="l">' . h($t[0]) . '</td><td>' . (empty($have[$type]) ? '&mdash;' : 'Yes (' . $have[$type] . ' file' . ($have[$type] > 1 ? 's' : '') . ')') . '</td></tr>';
+    }
+    if (!empty($e['requests'])) foreach ($e['requests'] as $r) {
+        $html .= '<tr><td class="l">Requested by HR: ' . h(emp_request_label($r)) . '</td><td>'
+            . ($r['status'] === 'done' ? 'Received ' . fmt_date($r['done']) : 'Pending (asked ' . fmt_date($r['created']) . ')') . '</td></tr>';
     }
     return $html . '</table>';
 }

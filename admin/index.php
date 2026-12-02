@@ -310,15 +310,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             elseif ($new['doj'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $new['doj'])) $err = 'Date of joining is not valid.';
             if ($err) { $_SESSION['form'] = $new; go('employees', $err, 'err'); }
             $dupe = false;
-            store('employees', function ($d) use ($new, $pass, &$dupe) {
+            $reqs = emp_requests_from_post(); // documents ticked for this person, on top of the standard checklist
+            store('employees', function ($d) use ($new, $pass, $reqs, &$dupe) {
                 foreach ($d as $e) if ($e['username'] === $new['username']) { $dupe = true; return $d; }
                 array_unshift($d, $new + array('id' => new_id(), 'hash' => password_hash($pass, PASSWORD_DEFAULT), 'active' => true,
-                    'status' => 'pending', 'form' => '', 'docs' => array(), 'created' => time(), 'updated' => time()));
+                    'status' => 'pending', 'form' => '', 'docs' => array(), 'requests' => $reqs, 'created' => time(), 'updated' => time()));
                 return $d;
             });
             if ($dupe) { $_SESSION['form'] = $new; go('employees', 'That username is already taken.', 'err'); }
             $_SESSION['new_login'] = array($new['name'], $new['username'], $pass); // shown once, then forgotten
-            go('employees', 'Login created for ' . $new['name'] . '.');
+            go('employees', 'Login created for ' . $new['name'] . ($reqs ? ', with ' . count($reqs) . ' document' . (count($reqs) > 1 ? 's' : '') . ' requested' : '') . '.');
 
         case 'emp_import':
             $f = isset($_FILES['files']) ? $_FILES['files'] : null;
@@ -337,6 +338,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$emp) go('employees', 'Employee not found.', 'err');
             $err = emp_add_doc($emp, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null);
             go('employees', $err !== '' ? $err : 'Document added.', $err !== '' ? 'err' : 'ok', '&id=' . urlencode($id));
+
+        case 'emp_req_add':
+            $reqs = emp_requests_from_post();
+            if (!$reqs) go('employees', 'Tick at least one document, or type a name under Other.', 'err', '&id=' . urlencode($id));
+            $e = emp_update($id, function ($e) use ($reqs) { $e = emp_merge_requests($e, $reqs); $e['updated'] = time(); return $e; });
+            $names = implode(', ', array_map('emp_request_label', $reqs));
+            go('employees', $e ? 'Requested: ' . $names . '. ' . $e['name'] . ' will see it when they sign in'
+                . (empty($e['active']) ? ' (their login is disabled: enable it below)' : '') . '.' : 'Employee not found.', $e ? 'ok' : 'err', '&id=' . urlencode($id));
+
+        case 'emp_req_cancel':
+            $rid = field('req', 20);
+            emp_update($id, function ($e) use ($rid) {
+                if (!empty($e['requests'])) {
+                    $e['requests'] = array_values(array_filter($e['requests'], function ($r) use ($rid) { return $r['id'] !== $rid || $r['status'] !== 'open'; }));
+                }
+                return $e;
+            });
+            go('employees', 'Request cancelled.', 'ok', '&id=' . urlencode($id));
 
         case 'emp_doc_del':
             $emp = emp_find($id);
@@ -410,6 +429,21 @@ $flash = isset($_SESSION['flash']) ? $_SESSION['flash'] : null; unset($_SESSION[
 $form = isset($_SESSION['form']) ? $_SESSION['form'] : null; unset($_SESSION['form']); // input kept after a failed save
 $edit_id = isset($_GET['edit']) ? (string)$_GET['edit'] : '';
 
+/** Tick boxes for the checklist documents + an "Other" name box. Documents already being asked for show ticked and locked. */
+function doc_ticks($types, $open)
+{
+    $asked = array();
+    foreach ($open as $r) if ($r['type'] !== 'other') $asked[$r['type']] = true;
+    $html = '<div class="doc-ticks">';
+    foreach ($types as $k => $t) {
+        if (!empty($t[2])) continue;
+        $html .= '<label class="check' . (isset($asked[$k]) ? ' is-asked' : '') . '"><input type="checkbox" name="req_types[]" value="' . h($k) . '"'
+            . (isset($asked[$k]) ? ' checked disabled' : '') . '> ' . h($t[0])
+            . (isset($asked[$k]) ? ' <span class="req-std">requested</span>' : ($t[1] ? ' <span class="req-std">always required</span>' : '')) . '</label>';
+    }
+    return $html . '</div><label>Other document <span class="muted">(type the name, optional)</span>'
+        . '<input name="req_other" maxlength="80" placeholder="e.g. Relieving letter from ABC Company"></label>';
+}
 function status_pill($status, $labels) { return '<span class="pill pill-' . h($status) . '">' . h(isset($labels[$status]) ? $labels[$status] : $status) . '</span>'; }
 function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
 {
@@ -715,6 +749,59 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         </form>
                     </section>
 
+                    <?php $ac = emp_aadhaar_result($emp, $ef);
+                    $acLabel = array('none' => array('No Aadhaar scan yet', 'pending'), 'unsupported' => array('Check manually', 'draft'),
+                                     'unreadable' => array('QR not readable', 'submitted'), 'match' => array('Matches the card', 'verified'),
+                                     'mismatch' => array('Does not match', 'rejected-hard')); ?>
+                    <section class="card aadhaar-card">
+                        <div class="card-head"><h2><i class="fa fa-qrcode"></i> Aadhaar check</h2><span class="pill pill-<?= $acLabel[$ac['status']][1] ?>"><?= $acLabel[$ac['status']][0] ?></span></div>
+                        <?php if ($ac['qr']): $q = $ac['qr'];
+                            $rows = array(array('Name', isset($ef['full_name']) ? $ef['full_name'] : '', $q['name'], 'full_name'),
+                                array('Date of birth', !empty($ef['dob']) ? date('d-m-Y', strtotime($ef['dob'])) : '', strlen($q['dob']) === 4 ? $q['dob'] : date('d-m-Y', strtotime($q['dob'])), 'dob'),
+                                array('Gender', isset($ef['gender']) ? $ef['gender'] : '', $q['gender'], 'gender'),
+                                array('Aadhaar (last 4)', !empty($ef['aadhaar']) ? substr($ef['aadhaar'], -4) : '', $q['last4'], 'aadhaar'),
+                                array('PIN', trim((isset($ef['present_pin']) ? $ef['present_pin'] : '') . ' / ' . (isset($ef['perm_pin']) ? $ef['perm_pin'] : ''), ' /'), $q['pin'], 'perm_pin'),
+                                array('Care of', !empty($ef['father_name']) ? 'Father: ' . $ef['father_name'] : '', $q['careof'], ''),
+                                array('Address', implode(', ', array_filter(array(isset($ef['perm_city']) ? $ef['perm_city'] : '', isset($ef['perm_state']) ? $ef['perm_state'] : ''))),
+                                      implode(', ', array_filter(array($q['vtc'], $q['district'], $q['state']))), ''));
+                        ?>
+                        <table class="check-table"><tr><th></th><th>Form</th><th>Aadhaar QR</th></tr>
+                            <?php foreach ($rows as $r): $bad = $r[3] !== '' && isset($ac['issues'][$r[3]]); $warn = $r[3] !== '' && isset($ac['warnings'][$r[3]]); ?>
+                            <tr class="<?= $bad ? 'is-bad' : ($warn ? 'is-warn' : '') ?>"><td class="l"><?= h($r[0]) ?></td><td><?= h($r[1]) ?: '&mdash;' ?></td><td><?= h($r[2]) ?: '&mdash;' ?></td></tr>
+                            <?php endforeach; ?>
+                        </table>
+                        <p class="hint">Read from the QR code on the uploaded Aadhaar on <?= fmt_date($emp['aadhaar_scan']['time']) ?>. This compares with the card&rsquo;s own data; it is not an online UIDAI check.</p>
+                        <?php elseif ($ac['status'] === 'unsupported' || $ac['status'] === 'unreadable'): ?>
+                        <p class="hint">The QR code was not read<?= $ac['status'] === 'unsupported' ? ' (the employee&rsquo;s browser cannot scan QR codes)' : '' ?>. Open the Aadhaar file above and compare it with the details by hand.</p>
+                        <?php else: ?>
+                        <p class="hint">When the employee uploads their Aadhaar from a phone, the QR code is read and compared with their name, date of birth, gender and Aadhaar number.</p>
+                        <?php endif; ?>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head"><h2>Request documents</h2><?php $open = emp_open_requests($emp); if ($open): ?><span class="pill pill-submitted"><?= count($open) ?> pending</span><?php endif; ?></div>
+                        <?php if (!empty($emp['requests'])): ?>
+                        <ul class="item-list req-list">
+                            <?php foreach (array_reverse($emp['requests']) as $r): ?>
+                            <li><span class="thumb"><i class="fa <?= $r['status'] === 'done' ? 'fa-check-circle' : 'fa-clock-o' ?>"></i></span>
+                                <div><strong><?= h(emp_request_label($r)) ?></strong>
+                                    <span><?= $r['status'] === 'done' ? 'Received ' . fmt_date($r['done']) : 'Asked ' . fmt_date($r['created']) . ', waiting' ?><?= $r['note'] !== '' ? ' &middot; ' . h($r['note']) : '' ?></span></div>
+                                <?php if ($r['status'] === 'open'): ?>
+                                <?= action_button('emp_req_cancel', $emp['id'], 'Cancel', 'icon-btn', 'Cancel this request?', '<input type="hidden" name="req" value="' . h($r['id']) . '">') ?>
+                                <?php else: ?><span class="pill pill-verified">Received</span><?php endif; ?>
+                            </li>
+                            <?php endforeach; ?>
+                        </ul>
+                        <?php endif; ?>
+                        <form method="post" class="form doc-add"><?= csrf_field() ?>
+                            <input type="hidden" name="action" value="emp_req_add"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <?= doc_ticks($types, emp_open_requests($emp)) ?>
+                            <label>Note for the employee <span class="muted">(optional)</span><textarea name="req_note" rows="2" maxlength="300" placeholder="e.g. Please upload clear, self-attested copies"></textarea></label>
+                            <button class="btn btn-primary" type="submit"><i class="fa fa-paper-plane"></i> Request ticked documents</button>
+                        </form>
+                        <p class="hint">The employee sees the request when they sign in and can upload it even after submitting their form.</p>
+                    </section>
+
                     <?php if ($emp['status'] === 'submitted'): ?>
                     <section class="card">
                         <div class="card-head"><h2>Verify documents</h2></div>
@@ -804,6 +891,12 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <label>Designation<input name="designation" maxlength="80" value="<?= h($nf['designation']) ?>"></label>
                         <label>Date of joining<input type="date" name="doj" value="<?= h($nf['doj']) ?>"></label>
                     </div>
+                    <details class="ask-docs">
+                        <summary><i class="fa fa-check-square-o"></i> Ask this person for extra documents <span class="muted">(optional)</span></summary>
+                        <p class="hint">Documents marked "always required" are asked from everyone. Tick anything else you need from this person.</p>
+                        <?= doc_ticks(emp_doc_types(), array()) ?>
+                        <label>Note for the employee <span class="muted">(optional)</span><input name="req_note" maxlength="300"></label>
+                    </details>
                     <button class="btn btn-primary" type="submit"><i class="fa fa-check"></i> Create login</button>
                 </form>
             </details>
@@ -853,8 +946,10 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                             <td><?= h($e['emp_code']) ?: '&mdash;' ?></td>
                             <td><?= h($e['department']) ?: '&mdash;' ?><div class="sub"><?= h($e['designation']) ?></div></td>
                             <td class="nowrap"><?= !empty($ef['mobile']) ? h($ef['mobile']) : '&mdash;' ?></td>
-                            <td><?= count($e['docs']) ?></td>
-                            <td><?= status_pill($e['status'], $ES) ?><?= empty($e['active']) ? '<div class="sub">Login disabled</div>' : '' ?></td>
+                            <td><?= count($e['docs']) ?><?php $pend = count(emp_open_requests($e)); if ($pend): ?><div class="sub req-pending"><i class="fa fa-clock-o"></i> <?= $pend ?> requested</div><?php endif; ?></td>
+                            <td><?= status_pill($e['status'], $ES) ?><?= empty($e['active']) ? '<div class="sub">Login disabled</div>' : '' ?>
+                                <?php $acs = emp_aadhaar_result($e, $ef); if ($acs['status'] === 'match'): ?><div class="sub ac-ok"><i class="fa fa-check-circle"></i> Aadhaar matches</div>
+                                <?php elseif ($acs['status'] === 'mismatch'): ?><div class="sub ac-bad"><i class="fa fa-exclamation-triangle"></i> Aadhaar mismatch</div><?php endif; ?></td>
                             <td class="nowrap"><?= fmt_date($e['updated']) ?></td>
                             <td class="r nowrap"><a class="icon-btn" href="index.php?view=employees&amp;id=<?= h($e['id']) ?>">Open <i class="fa fa-angle-right"></i></a>
                                 <a class="icon-btn" href="index.php?emp=<?= h($e['id']) ?>&amp;get=zip" title="Download folder (ZIP)"><i class="fa fa-download"></i></a></td>

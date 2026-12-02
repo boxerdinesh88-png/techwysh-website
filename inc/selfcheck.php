@@ -29,10 +29,37 @@ ok(strpos($blob, 'Aadhaar') === false && emp_decrypt($blob) === $secret, 'encryp
 ok(emp_encrypt($secret) !== $blob, 'same input encrypts differently each time');
 $tampered = $blob; $tampered[60] = chr(ord($tampered[60]) ^ 1);
 try { emp_decrypt($tampered); ok(false, 'tampered data must be rejected'); } catch (RuntimeException $e) { ok(true, 'tampered data rejected'); }
-$good = array('aadhaar' => '123456789012', 'pan' => 'ABCDE1234F', 'ifsc' => 'SBIN0001234', 'present_pin' => '344001',
+$good = array('aadhaar' => '499187354022', 'pan' => 'ABCDE1234F', 'ifsc' => 'SBIN0001234', 'present_pin' => '344001',
               'mobile' => '+91 98100 00000', 'email' => 'a@b.co', 'dob' => '1990-05-17', 'pass_year' => '2012', 'gender' => 'Male');
 ok(emp_validate($good, false) === array(), 'valid answers pass');
 $bad = array('aadhaar' => '1234', 'pan' => 'ABC123', 'ifsc' => 'SBIN1234567', 'present_pin' => '34400', 'dob' => '2999-01-01', 'gender' => 'X');
 ok(count(emp_validate($bad, false)) === 6, 'invalid answers are each reported');
 ok(isset(emp_validate(array(), true)['full_name']) && !emp_validate(array(), false), 'required fields only enforced on submit');
+ok(emp_verhoeff_ok('2363') && !emp_verhoeff_ok('2364'), 'Verhoeff known example');
+ok(isset(emp_validate(array('aadhaar' => '499187354023'), false)['aadhaar']), 'Aadhaar with a wrong last digit is rejected');
+
+// Aadhaar QR: new secure QR (gzip, fields split by byte 255) and the old XML QR
+$fields = array('V2', '3', '4022' . '20260512345678', 'Rahul Kumar Sharma', '12-04-1991', 'M', 'S/O Suresh Sharma', 'Barmer', '',
+                'House 12', 'Ward 5', '344001', 'Barmer', 'Rajasthan', '', 'Barmer', 'Barmer', '1234');
+$secure = 'B64:' . base64_encode(gzencode(implode("\xFF", $fields) . "\xFF" . "\x00\x01photo\xFFsig"));
+$q = emp_parse_aadhaar_qr($secure);
+ok($q && $q['name'] === 'Rahul Kumar Sharma' && $q['dob'] === '1991-04-12' && $q['gender'] === 'Male' && $q['pin'] === '344001'
+   && $q['last4'] === '4022' && $q['state'] === 'Rajasthan', 'secure QR fields read');
+$v1 = 'B64:' . base64_encode(gzencode(implode("\xFF", array_slice($fields, 1)) . "\xFFphoto"));
+ok(($q1 = emp_parse_aadhaar_qr($v1)) && $q1['name'] === 'Rahul Kumar Sharma', 'secure QR without version field read');
+$xml = 'XML:<?xml version="1.0"?><PrintLetterBarcodeData uid="xxxxxxxx4022" name="Rahul Kumar Sharma" gender="M" yob="1991" co="S/O Suresh Sharma" vtc="Barmer" dist="Barmer" state="Rajasthan" pc="344001"/>';
+ok(($qx = emp_parse_aadhaar_qr($xml)) && $qx['dob'] === '1991' && $qx['last4'] === '4022', 'old XML QR read');
+ok(emp_parse_aadhaar_qr('B64:' . base64_encode(gzencode("x\xFFy\xFFz"))) === null, 'unexpected QR layout gives "could not read", not a mismatch');
+ok(emp_parse_aadhaar_qr('B64:not-base64!!') === null && emp_parse_aadhaar_qr('') === null, 'garbage QR rejected');
+
+$emp = array('id' => 'x', 'docs' => array(), 'aadhaar_scan' => array('status' => 'read', 'doc' => 'd', 'time' => time(),
+             'data' => base64_encode(emp_encrypt(json_encode($q)))));
+$right = array('full_name' => 'RAHUL  kumar sharma', 'dob' => '1991-04-12', 'gender' => 'Male', 'aadhaar' => '499187354022', 'present_pin' => '344001');
+$r = emp_aadhaar_result($emp, $right);
+ok($r['status'] === 'match' && !$r['issues'] && !$r['warnings'], 'matching details pass (case and spaces ignored)');
+$wrong = array('full_name' => 'Rahul Sharma', 'dob' => '1991-12-04', 'gender' => 'Female', 'aadhaar' => '499187354039', 'present_pin' => '110001');
+$r = emp_aadhaar_result($emp, $wrong);
+ok($r['status'] === 'mismatch' && count($r['issues']) === 4 && isset($r['warnings']['perm_pin']), 'name, DOB, gender and Aadhaar mismatches all reported; PIN only warns');
+ok(in_array('Aadhaar check: ' . $r['issues']['full_name'], emp_missing($emp, $wrong), true), 'mismatch blocks submitting');
+ok(emp_aadhaar_result(array('docs' => array()), $right)['status'] === 'none', 'no scan yet');
 echo "all passed\n";
