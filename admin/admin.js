@@ -104,27 +104,65 @@
         if (/uid=|name=/.test(raw)) return "XML:" + raw; // older cards
         return "";
     };
+    // Reads the QR in an image. Resolves {payload, supported}: payload is "" when no Aadhaar QR was found,
+    // supported is false when this browser has no QR reader (then HR compares by hand).
+    var readAadhaarQr = function (blob) {
+        if (!("BarcodeDetector" in window) || !window.createImageBitmap || !/^image\//.test(blob.type)) {
+            return Promise.resolve({ payload: "", supported: false });
+        }
+        return window.BarcodeDetector.getSupportedFormats().then(function (formats) {
+            if (formats.indexOf("qr_code") === -1) return { payload: "", supported: false };
+            return createImageBitmap(blob)
+                .then(function (img) { return new window.BarcodeDetector({ formats: ["qr_code"] }).detect(img); })
+                .then(function (codes) {
+                    var raw = "";
+                    codes.forEach(function (c) { if (c.rawValue.length > raw.length) raw = c.rawValue; });
+                    return { payload: encodeAadhaarQr(raw), supported: true };
+                });
+        }).catch(function () { return { payload: "", supported: true }; });
+    };
+    var fillScan = function (form, r) {
+        form.querySelector("[name=aadhaar_qr]").value = r.payload;
+        form.querySelector("[name=qr_support]").value = r.supported ? "1" : "";
+    };
+
+    // Employee: choosing the Aadhaar file reads its QR, then uploads.
     Array.prototype.forEach.call(document.querySelectorAll("[data-aadhaar-scan]"), function (input) {
         input.addEventListener("change", function () {
-            var form = input.form, file = input.files && input.files[0], label = input.closest("label");
+            var file = input.files && input.files[0], label = input.closest("label");
             if (!file) return;
-            var send = function (payload, supported) {
-                form.querySelector("[name=aadhaar_qr]").value = payload || "";
-                form.querySelector("[name=qr_support]").value = supported ? "1" : "";
-                form.submit();
-            };
             if (label) { label.classList.add("is-busy"); label.querySelector("span").textContent = "Checking..."; }
-            if (!("BarcodeDetector" in window) || !window.createImageBitmap || !/^image\//.test(file.type)) return send("", false);
-            window.BarcodeDetector.getSupportedFormats().then(function (formats) {
-                if (formats.indexOf("qr_code") === -1) return send("", false);
-                return createImageBitmap(file)
-                    .then(function (img) { return new window.BarcodeDetector({ formats: ["qr_code"] }).detect(img); })
-                    .then(function (codes) {
-                        var raw = "";
-                        codes.forEach(function (c) { if (c.rawValue.length > raw.length) raw = c.rawValue; });
-                        send(encodeAadhaarQr(raw), true);
-                    });
-            }).catch(function () { send("", true); });
+            readAadhaarQr(file).then(function (r) { fillScan(input.form, r); input.form.submit(); });
+        });
+    });
+
+    // Admin: uploading a document of type Aadhaar reads its QR first.
+    Array.prototype.forEach.call(document.querySelectorAll("form[data-aadhaar-upload]"), function (form) {
+        form.addEventListener("submit", function (e) {
+            var file = form.file.files[0];
+            if (form.type.value !== "aadhaar" || !file || form.getAttribute("data-scanned")) return;
+            e.preventDefault();
+            readAadhaarQr(file).then(function (r) { fillScan(form, r); form.setAttribute("data-scanned", "1"); form.submit(); });
+        });
+    });
+
+    // Admin: "Check again" reads the QR of an Aadhaar file already in the folder.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-rescan]"), function (btn) {
+        btn.addEventListener("click", function () {
+            btn.disabled = true;
+            btn.textContent = "Checking...";
+            fetch(btn.getAttribute("data-rescan"), { credentials: "same-origin" })
+                .then(function (res) { return res.blob(); })
+                .then(function (blob) { return readAadhaarQr(new Blob([blob], { type: btn.getAttribute("data-type") })); })
+                .then(function (r) {
+                    if (!r.supported) {
+                        window.alert("This browser cannot read QR codes. Open the admin in Chrome on an Android phone (or a Mac), or compare the card by hand.");
+                        btn.disabled = false; btn.textContent = "Check again";
+                        return;
+                    }
+                    fillScan(btn.form, r);
+                    btn.form.submit();
+                });
         });
     });
 
@@ -159,6 +197,12 @@
             input.select();
         });
     });
+
+    // A link like #new-employee opens that collapsed section.
+    if (location.hash) {
+        var target = document.getElementById(location.hash.slice(1));
+        if (target && target.tagName === "DETAILS") { target.open = true; target.scrollIntoView({ block: "start" }); }
+    }
 
     // Fade out success notes.
     var note = document.querySelector(".content > .note-ok");

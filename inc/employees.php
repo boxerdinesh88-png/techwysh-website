@@ -900,7 +900,7 @@ function emp_import_file($file)
     file_put_contents(emp_doc_path($e, $doc), emp_encrypt($data), LOCK_EX);
     $e['docs'][] = $doc;
     store('employees', function ($d) use ($e) { array_unshift($d, $e); return $d; });
-    return array(true, $label . ': ' . $form['full_name'] . ' imported (' . count($form) . ' fields' . ($notes ? '; ' . implode(' ', $notes) : '') . ')');
+    return array(true, $label . ': ' . $form['full_name'] . ' imported (' . count($form) . ' fields' . ($notes ? '; ' . implode(' ', $notes) : '') . ')', $e['id']);
 }
 
 // ---------- Export ----------

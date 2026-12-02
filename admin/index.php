@@ -1,8 +1,9 @@
 <?php
-// Techwysh admin dashboard: applications, contact messages, job posts, blog posts, employee master forms, password.
-// Single admin account, created on the first visit to this page.
+// Techwysh admin dashboard: applications, contact messages, job posts, blog posts, employee master forms, users.
+// The owner account is created on the first visit; the owner can add users and choose which sections each one sees.
 require dirname(__DIR__) . '/inc/session.php';
 require dirname(__DIR__) . '/inc/employees.php';
+require dirname(__DIR__) . '/inc/admins.php';
 secure_session_start('tw_admin');
 
 const IDLE_LIMIT = 1800; // sign out after 30 minutes without activity
@@ -23,10 +24,15 @@ function delete_blog_image($path)
 
 // ---------- Sign-in state ----------
 $config = store('config');
-$signed_in = !empty($_SESSION['admin']) && isset($_SESSION['last']) && time() - $_SESSION['last'] < IDLE_LIMIT
-    && !empty($config['hash']) && isset($_SESSION['pw']) && hash_equals(pw_fingerprint($config['hash']), $_SESSION['pw']);
+$me = null;
+if (!empty($_SESSION['admin']) && isset($_SESSION['last'], $_SESSION['uid'], $_SESSION['pw']) && time() - $_SESSION['last'] < IDLE_LIMIT) {
+    $me = admin_find($_SESSION['uid'], $config);
+    // a disabled or deleted user, or a changed password, ends the session
+    if (!$me || empty($me['active']) || !hash_equals(pw_fingerprint($me['hash']), $_SESSION['pw'])) $me = null;
+}
+$signed_in = $me !== null;
 if (!empty($_SESSION['admin']) && !$signed_in) {
-    $_SESSION = array('csrf' => $_SESSION['csrf'], 'flash' => array('err', 'You were signed out after 30 minutes of inactivity.'));
+    $_SESSION = array('csrf' => $_SESSION['csrf'], 'flash' => array('err', 'You were signed out. Please sign in again.'));
 }
 if ($signed_in) $_SESSION['last'] = time();
 $auth_error = '';
@@ -49,7 +55,8 @@ if (!$signed_in && $_SERVER['REQUEST_METHOD'] === 'POST') {
             });
             if ($created) {
                 session_regenerate_id(true);
-                $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['pw'] = pw_fingerprint(store('config')['hash']);
+                $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['uid'] = 'owner';
+                $_SESSION['pw'] = pw_fingerprint(store('config')['hash']);
                 go('overview', 'Admin account created. Welcome!');
             }
             $config = store('config');
@@ -57,11 +64,10 @@ if (!$signed_in && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'login' && !empty($config['hash'])) {
         if (rate_limited('login', 5, 900, false)) {
             $auth_error = 'Too many failed attempts. Please wait 15 minutes and try again.';
-        } elseif (hash_equals(strtolower($config['user']), strtolower(field('user', 40))) // "Dinesh" or "dinesh" both work
-            && password_verify(isset($_POST['pass']) ? (string)$_POST['pass'] : '', $config['hash'])) {
+        } elseif ($u = admin_check_login($config, field('user', 40), isset($_POST['pass']) ? (string)$_POST['pass'] : '')) {
             clear_rate_limit('login');
             session_regenerate_id(true);
-            $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['pw'] = pw_fingerprint(store('config')['hash']);
+            $_SESSION['admin'] = true; $_SESSION['last'] = time(); $_SESSION['uid'] = $u['id']; $_SESSION['pw'] = pw_fingerprint($u['hash']);
             $_SESSION['csrf'] = new_id() . new_id();
             go('overview');
         } else {
@@ -101,8 +107,17 @@ if (!$signed_in) {
     exit;
 }
 
+/** Stops the request when the signed-in user has no access to $section ('' = anyone, 'owner' = owner only). */
+function need($me, $section)
+{
+    if ($section === '' || ($section === 'owner' ? !empty($me['owner']) : admin_can($me, $section))) return;
+    http_response_code(403);
+    exit('You do not have access to this. Ask the owner to give you access.');
+}
+
 // ---------- Signed in: file downloads ----------
 if (isset($_GET['download'])) {
+    need($me, 'applications');
     $app = find_by_id(store('applications'), (string)$_GET['download']);
     if (!$app || !preg_match('/^[a-f0-9]+\.(pdf|docx?)$/', $app['file']) || !is_file(RESUME_DIR . '/' . $app['file'])) {
         http_response_code(404); exit('File not found.');
@@ -114,6 +129,7 @@ if (isset($_GET['download'])) {
     exit;
 }
 if (isset($_GET['export']) && in_array($_GET['export'], array('applications', 'messages'), true)) {
+    need($me, $_GET['export']);
     $kind = $_GET['export'];
     $cols = $kind === 'applications'
         ? array('created' => 'Received', 'name' => 'Name', 'email' => 'Email', 'phone' => 'Phone', 'position' => 'Position',
@@ -136,6 +152,7 @@ if (isset($_GET['export']) && in_array($_GET['export'], array('applications', 'm
     exit;
 }
 if (isset($_GET['export']) && $_GET['export'] === 'employees') {
+    need($me, 'employees');
     $q = isset($_GET['q']) ? strtolower(trim((string)$_GET['q'])) : '';
     $sf = isset($_GET['status']) ? (string)$_GET['status'] : '';
     $list = array();
@@ -150,6 +167,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'employees') {
     exit;
 }
 if (isset($_GET['emp']) && (isset($_GET['doc']) || isset($_GET['get']))) {
+    need($me, 'employees');
     $emp = emp_find((string)$_GET['emp']);
     if (!$emp) { http_response_code(404); exit('Employee not found.'); }
     try {
@@ -181,6 +199,7 @@ if (isset($_GET['emp']) && (isset($_GET['doc']) || isset($_GET['get']))) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $action = field('action', 30);
+    need($me, admin_action_section($action));
     $id = post_id();
     switch ($action) {
         case 'logout':
@@ -327,8 +346,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $done = array(); $failed = array();
             foreach (array_slice(array_keys($f['name']), 0, 20) as $i) {
                 $one = array('name' => $f['name'][$i], 'tmp_name' => $f['tmp_name'][$i], 'error' => $f['error'][$i], 'size' => $f['size'][$i]);
-                list($ok, $msg) = emp_import_file($one);
-                if ($ok) $done[] = $msg; else $failed[] = $msg;
+                $r = emp_import_file($one);
+                if ($r[0]) $done[] = array($r[1], $r[2]); else $failed[] = $r[1];
             }
             $_SESSION['import_report'] = array($done, $failed);
             go('employees', count($done) . ' imported' . ($failed ? ', ' . count($failed) . ' not imported' : '') . '.', $done ? 'ok' : 'err');
@@ -336,8 +355,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'emp_doc_add':
             $emp = emp_find($id);
             if (!$emp) go('employees', 'Employee not found.', 'err');
-            $err = emp_add_doc($emp, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null);
+            $added = null;
+            $err = emp_add_doc($emp, field('type', 20), isset($_FILES['file']) ? $_FILES['file'] : null, '', $added);
+            if ($err === '' && $added['type'] === 'aadhaar') {
+                emp_aadhaar_scan_save($id, $added['id'], field('aadhaar_qr', 20000), field('qr_support', 1) === '1');
+                go('employees', 'Aadhaar added. See the Aadhaar check below.', 'ok', '&id=' . urlencode($id) . '#aadhaar-check');
+            }
             go('employees', $err !== '' ? $err : 'Document added.', $err !== '' ? 'err' : 'ok', '&id=' . urlencode($id));
+
+        case 'emp_aadhaar_rescan':
+            $emp = emp_find($id);
+            $doc_id = field('doc', 20);
+            $ok = false;
+            if ($emp) foreach ($emp['docs'] as $d) if ($d['id'] === $doc_id && $d['type'] === 'aadhaar') $ok = true;
+            if (!$ok) go('employees', 'Aadhaar file not found.', 'err', '&id=' . urlencode($id));
+            $status = emp_aadhaar_scan_save($id, $doc_id, field('aadhaar_qr', 20000), field('qr_support', 1) === '1');
+            go('employees', $status === 'read' ? 'Aadhaar QR read. See the result below.' : 'No Aadhaar QR code could be read from that file.',
+               $status === 'read' ? 'ok' : 'err', '&id=' . urlencode($id) . '#aadhaar-check');
 
         case 'emp_req_add':
             $reqs = emp_requests_from_post();
@@ -404,13 +438,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'password':
             $cur = isset($_POST['current']) ? (string)$_POST['current'] : '';
             $new = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
-            if (!password_verify($cur, $config['hash'])) go('settings', 'Your current password is not correct.', 'err');
+            if (!password_verify($cur, $me['hash'])) go('settings', 'Your current password is not correct.', 'err');
             if (strlen($new) < 10) go('settings', 'The new password must be at least 10 characters.', 'err');
             if ($new !== (isset($_POST['pass2']) ? $_POST['pass2'] : '')) go('settings', 'The two new passwords do not match.', 'err');
-            store('config', function ($c) use ($new) { $c['hash'] = password_hash($new, PASSWORD_DEFAULT); return $c; });
+            $hash = password_hash($new, PASSWORD_DEFAULT);
+            if (!empty($me['owner'])) store('config', function ($c) use ($hash) { $c['hash'] = $hash; return $c; });
+            else store('admins', function ($d) use ($me, $hash) { foreach ($d as $i => $u) if ($u['id'] === $me['id']) $d[$i]['hash'] = $hash; return $d; });
             session_regenerate_id(true);
-            $_SESSION['pw'] = pw_fingerprint(store('config')['hash']); // other signed-in sessions end
+            $_SESSION['pw'] = pw_fingerprint($hash); // other signed-in sessions of this user end
             go('settings', 'Password changed.');
+
+        case 'user_add':
+            $u = array('name' => field('name', 80), 'user' => strtolower(field('username', 30)), 'perms' => admin_perms_from_post());
+            $pass = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
+            if ($u['name'] !== '' && ($u['user'] === '' || $u['user'] === emp_username_base($u['name']))) { // made from the name
+                $base = emp_username_base($u['name']); $u['user'] = $base; $k = 2;
+                while (admin_username_taken($config, $u['user'])) $u['user'] = $base . $k++;
+            }
+            $err = '';
+            if ($u['name'] === '') $err = 'Name is required.';
+            elseif (!preg_match('/^[a-z0-9._-]{3,30}$/', $u['user'])) $err = 'Username: 3-30 lower-case letters, numbers or . _ -';
+            elseif (admin_username_taken($config, $u['user'])) $err = 'That username is already taken.';
+            elseif (strlen($pass) < 10) $err = 'Password must be at least 10 characters.';
+            elseif (!$u['perms']) $err = 'Tick at least one section this user may open.';
+            if ($err) { $_SESSION['form'] = $u; go('settings', $err, 'err'); }
+            $u += array('id' => new_id(), 'hash' => password_hash($pass, PASSWORD_DEFAULT), 'active' => true, 'created' => time());
+            store('admins', function ($d) use ($u) { $d[] = $u; return $d; });
+            $_SESSION['new_login'] = array($u['name'], $u['user'], $pass);
+            go('settings', 'User ' . $u['name'] . ' created.');
+
+        case 'user_perms':
+            $perms = admin_perms_from_post();
+            if (!$perms) go('settings', 'Tick at least one section, or disable the user instead.', 'err');
+            store('admins', function ($d) use ($id, $perms) { foreach ($d as $i => $u) if ($u['id'] === $id) $d[$i]['perms'] = $perms; return $d; });
+            go('settings', 'Access updated.');
+
+        case 'user_password':
+            $new = isset($_POST['pass']) ? (string)$_POST['pass'] : '';
+            if (strlen($new) < 10) go('settings', 'The new password must be at least 10 characters.', 'err');
+            $name = '';
+            store('admins', function ($d) use ($id, $new, &$name) {
+                foreach ($d as $i => $u) if ($u['id'] === $id) { $d[$i]['hash'] = password_hash($new, PASSWORD_DEFAULT); $name = $u['name']; }
+                return $d;
+            });
+            go('settings', 'Password changed for ' . $name . '. They are signed out everywhere.');
+
+        case 'user_toggle':
+            store('admins', function ($d) use ($id) { foreach ($d as $i => $u) if ($u['id'] === $id) $d[$i]['active'] = empty($u['active']); return $d; });
+            go('settings', 'User updated.');
+
+        case 'user_delete':
+            store('admins', function ($d) use ($id) { return array_values(array_filter($d, function ($u) use ($id) { return $u['id'] !== $id; })); });
+            go('settings', 'User deleted.');
     }
     go('overview', 'Unknown action.', 'err');
 }
@@ -420,8 +499,13 @@ $views = array('overview' => array('Dashboard', 'fa-th-large'), 'applications' =
                'messages' => array('Messages', 'fa-envelope-o'), 'jobs' => array('Job posts', 'fa-briefcase'),
                'blog' => array('Blog posts', 'fa-pencil-square-o'), 'employees' => array('Employees', 'fa-users'),
                'settings' => array('Settings', 'fa-cog'));
+foreach (array_keys(admin_sections()) as $sec) if (!admin_can($me, $sec)) unset($views[$sec]);
 $view = isset($_GET['view']) && isset($views[$_GET['view']]) ? $_GET['view'] : 'overview';
-$apps = store('applications'); $msgs = store('messages'); $jobs = store('jobs'); $posts = store('posts'); $emps = emp_all();
+$apps = admin_can($me, 'applications') ? store('applications') : array();
+$msgs = admin_can($me, 'messages') ? store('messages') : array();
+$jobs = admin_can($me, 'jobs') ? store('jobs') : array();
+$posts = admin_can($me, 'blog') ? store('posts') : array();
+$emps = admin_can($me, 'employees') ? emp_all() : array();
 $count_new = function ($list) { return count(array_filter($list, function ($x) { return $x['status'] === 'new'; })); };
 $badges = array('applications' => $count_new($apps), 'messages' => $count_new($msgs),
                 'employees' => count(array_filter($emps, function ($e) { return $e['status'] === 'submitted'; }))); // waiting for HR to verify
@@ -444,6 +528,12 @@ function doc_ticks($types, $open)
     return $html . '</div><label>Other document <span class="muted">(type the name, optional)</span>'
         . '<input name="req_other" maxlength="80" placeholder="e.g. Relieving letter from ABC Company"></label>';
 }
+function initials($name)
+{
+    $parts = preg_split('/\s+/', trim($name));
+    $i = strtoupper(substr($parts[0], 0, 1) . (count($parts) > 1 ? substr(end($parts), 0, 1) : substr($parts[0], 1, 1)));
+    return $i !== '' ? $i : 'A';
+}
 function status_pill($status, $labels) { return '<span class="pill pill-' . h($status) . '">' . h(isset($labels[$status]) ? $labels[$status] : $status) . '</span>'; }
 function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
 {
@@ -459,24 +549,35 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
 <body>
 <div class="layout">
     <aside class="side" id="side">
-        <a href="index.php" class="brand"><img src="../images/logo.png" alt="Techwysh Energy"></a>
-        <nav>
-            <?php foreach ($views as $k => $v): ?>
-            <a href="index.php?view=<?= $k ?>" class="<?= $k === $view ? 'is-active' : '' ?>"><i class="fa <?= $v[1] ?>" aria-hidden="true"></i> <?= h($v[0]) ?>
-                <?php if (!empty($badges[$k])): ?><span class="badge" title="New"><?= $badges[$k] ?></span><?php endif; ?></a>
-            <?php endforeach; ?>
+        <a href="index.php" class="brand"><img src="../images/logo.png" alt="Techwysh Energy"><span>Admin</span></a>
+        <nav aria-label="Admin sections">
+            <?php $groups = array('' => array('overview'), 'Website' => array('applications', 'messages', 'jobs', 'blog'),
+                                  'People' => array('employees'), 'Account' => array('settings'));
+            foreach ($groups as $label => $keys): $shown = array_values(array_intersect($keys, array_keys($views))); if (!$shown) continue; ?>
+            <?php if ($label !== ''): ?><span class="nav-label"><?= $label ?></span><?php endif; ?>
+            <?php foreach ($shown as $k): $v = $views[$k]; ?>
+            <a href="index.php?view=<?= $k ?>" class="<?= $k === $view ? 'is-active' : '' ?>"<?= $k === $view ? ' aria-current="page"' : '' ?>><i class="fa <?= $v[1] ?>" aria-hidden="true"></i> <?= h($v[0]) ?>
+                <?php if (!empty($badges[$k])): ?><span class="badge" title="Needs attention"><?= $badges[$k] ?></span><?php endif; ?></a>
+            <?php endforeach; endforeach; ?>
         </nav>
         <div class="side-foot">
-            <a href="../index.html" target="_blank" rel="noopener"><i class="fa fa-external-link" aria-hidden="true"></i> View website</a>
-            <?= action_button('logout', '', '<i class="fa fa-sign-out" aria-hidden="true"></i> Sign out', 'link-btn') ?>
+            <div class="side-user">
+                <span class="avatar"><?= h(initials($me['name'])) ?></span>
+                <div><strong><?= h($me['name']) ?></strong><span><?= !empty($me['owner']) ? 'Owner' : 'Admin user' ?></span></div>
+            </div>
+            <div class="side-links">
+                <a href="../index.html" target="_blank" rel="noopener"><i class="fa fa-external-link" aria-hidden="true"></i> Website</a>
+                <?= action_button('logout', '', '<i class="fa fa-sign-out" aria-hidden="true"></i> Sign out', 'link-btn') ?>
+            </div>
         </div>
     </aside>
 
     <div class="main">
         <header class="top">
             <button class="menu-btn" type="button" data-toggle-side aria-label="Open menu"><i class="fa fa-bars"></i></button>
-            <h1><?= h($views[$view][0]) ?></h1>
-            <span class="who"><i class="fa fa-user" aria-hidden="true"></i> <?= h($config['user']) ?></span>
+            <div class="top-title"><h1><?= h($views[$view][0]) ?></h1><span class="top-sub"><?= date('l, d F Y') ?></span></div>
+            <a class="btn btn-light btn-sm top-site" href="../index.html" target="_blank" rel="noopener" title="View website"><i class="fa fa-external-link"></i><span> View website</span></a>
+            <span class="who"><span class="avatar sm"><?= h(initials($me['name'])) ?></span><span class="who-name"><?= h($me['name']) ?></span><?= !empty($me['owner']) ? '<span class="role">Owner</span>' : '' ?></span>
         </header>
         <div class="content">
 <?php if ($flash): ?>
@@ -492,16 +593,34 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
     foreach ($msgs as $m) { $d = date('Y-m-d', $m['created']); if (isset($days[$d])) $days[$d][1]++; }
     $peak = 1; foreach ($days as $c) $peak = max($peak, $c[0], $c[1]);
 ?>
+            <?php $hr = (int)date('G'); $first = preg_split('/\s+/', trim($me['name'])); ?>
+            <section class="welcome">
+                <div>
+                    <h2><?= $hr < 12 ? 'Good morning' : ($hr < 17 ? 'Good afternoon' : 'Good evening') ?>, <?= h($first[0]) ?></h2>
+                    <p>Here is what needs your attention today.</p>
+                </div>
+                <div class="quick">
+                    <?php if (isset($views['employees'])): ?><a class="btn btn-quick" href="index.php?view=employees#new-employee"><i class="fa fa-user-plus"></i> New employee</a><?php endif; ?>
+                    <?php if (isset($views['jobs'])): ?><a class="btn btn-quick" href="index.php?view=jobs"><i class="fa fa-briefcase"></i> Post a job</a><?php endif; ?>
+                    <?php if (isset($views['blog'])): ?><a class="btn btn-quick" href="index.php?view=blog"><i class="fa fa-pencil"></i> Write a post</a><?php endif; ?>
+                </div>
+            </section>
             <div class="stats">
-                <a class="stat" href="index.php?view=applications"><i class="fa fa-file-text-o"></i><div><strong><?= count($apps) ?></strong><span>Applications</span><em><?= $badges['applications'] ?> new</em></div></a>
-                <a class="stat" href="index.php?view=messages"><i class="fa fa-envelope-o"></i><div><strong><?= count($msgs) ?></strong><span>Contact messages</span><em><?= $badges['messages'] ?> new</em></div></a>
-                <a class="stat" href="index.php?view=jobs"><i class="fa fa-briefcase"></i><div><strong><?= $open_jobs ?></strong><span>Open jobs</span><em><?= count($jobs) - $open_jobs ?> closed</em></div></a>
-                <a class="stat" href="index.php?view=blog"><i class="fa fa-pencil-square-o"></i><div><strong><?= $live_posts ?></strong><span>Published posts</span><em><?= count($posts) - $live_posts ?> drafts</em></div></a>
+                <?php if (isset($views['applications'])): ?><a class="stat stat-blue" href="index.php?view=applications"><i class="fa fa-file-text-o"></i><div><strong><?= count($apps) ?></strong><span>Applications</span><em><?= $badges['applications'] ?> new</em></div></a><?php endif; ?>
+                <?php if (isset($views['messages'])): ?><a class="stat stat-amber" href="index.php?view=messages"><i class="fa fa-envelope-o"></i><div><strong><?= count($msgs) ?></strong><span>Contact messages</span><em><?= $badges['messages'] ?> new</em></div></a><?php endif; ?>
+                <?php if (isset($views['jobs'])): ?><a class="stat stat-green" href="index.php?view=jobs"><i class="fa fa-briefcase"></i><div><strong><?= $open_jobs ?></strong><span>Open jobs</span><em><?= count($jobs) - $open_jobs ?> closed</em></div></a><?php endif; ?>
+                <?php if (isset($views['blog'])): ?><a class="stat stat-violet" href="index.php?view=blog"><i class="fa fa-pencil-square-o"></i><div><strong><?= $live_posts ?></strong><span>Published posts</span><em><?= count($posts) - $live_posts ?> drafts</em></div></a><?php endif; ?>
+                <?php if (isset($views['employees'])): ?><a class="stat stat-teal" href="index.php?view=employees"><i class="fa fa-users"></i><div><strong><?= count($emps) ?></strong><span>Employees</span><em><?= $badges['employees'] ?> to verify</em></div></a><?php endif; ?>
             </div>
 
+            <?php if (isset($views['applications']) || isset($views['messages'])): ?>
             <section class="card">
                 <div class="card-head"><h2>Activity, last 14 days</h2>
                     <span class="legend"><i class="dot dot-a"></i> Applications <i class="dot dot-m"></i> Messages</span></div>
+                <?php $activity = 0; foreach ($days as $c) $activity += $c[0] + $c[1]; ?>
+                <?php if (!$activity): ?>
+                <div class="chart-empty"><i class="fa fa-bar-chart" aria-hidden="true"></i><p>No applications or messages in the last 14 days.</p></div>
+                <?php else: ?>
                 <div class="chart" role="img" aria-label="Applications and messages per day for the last 14 days">
                     <?php foreach ($days as $d => $c): ?>
                     <div class="chart-col" title="<?= date('d M', strtotime($d)) ?>: <?= $c[0] ?> applications, <?= $c[1] ?> messages">
@@ -510,9 +629,11 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                     </div>
                     <?php endforeach; ?>
                 </div>
+                <?php endif; ?>
             </section>
 
             <div class="grid-2">
+                <?php if (isset($views['applications'])): ?>
                 <section class="card">
                     <div class="card-head"><h2>Latest applications</h2><a href="index.php?view=applications">View all</a></div>
                     <?php if (!$apps): ?><p class="empty">No applications yet.</p><?php else: ?>
@@ -522,6 +643,8 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <?php endforeach; ?>
                     </ul><?php endif; ?>
                 </section>
+                <?php endif; ?>
+                <?php if (isset($views['messages'])): ?>
                 <section class="card">
                     <div class="card-head"><h2>Latest messages</h2><a href="index.php?view=messages">View all</a></div>
                     <?php if (!$msgs): ?><p class="empty">No messages yet.</p><?php else: ?>
@@ -531,7 +654,22 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <?php endforeach; ?>
                     </ul><?php endif; ?>
                 </section>
+                <?php endif; ?>
             </div>
+            <?php endif; ?>
+            <?php if (isset($views['employees'])): $waiting = array_slice(array_values(array_filter($emps, function ($e) { return $e['status'] === 'submitted'; })), 0, 6); ?>
+            <section class="card">
+                <div class="card-head"><h2>Employees to verify</h2><a href="index.php?view=employees&amp;status=submitted">View all</a></div>
+                <?php if (!$waiting): ?><p class="empty">Nothing waiting. Submitted master forms appear here.</p><?php else: ?>
+                <ul class="mini-list">
+                    <?php foreach ($waiting as $e): $ef = emp_form($e); ?>
+                    <li><span class="avatar sm"><?= h(initials(emp_name($e, $ef))) ?></span>
+                        <div><strong><a href="index.php?view=employees&amp;id=<?= h($e['id']) ?>"><?= h(emp_name($e, $ef)) ?></a></strong><span><?= h(trim($e['designation'] . ($e['department'] !== '' ? ' · ' . $e['department'] : ''))) ?: 'Submitted ' . fmt_date($e['submitted']) ?></span></div>
+                        <span class="pill pill-submitted">Submitted</span></li>
+                    <?php endforeach; ?>
+                </ul><?php endif; ?>
+            </section>
+            <?php endif; ?>
 
 <?php elseif ($view === 'applications'):
     $filter = isset($_GET['status']) && isset($APP_STATUS[$_GET['status']]) ? $_GET['status'] : '';
@@ -738,8 +876,9 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                                 <?= action_button('emp_doc_del', $emp['id'], '<i class="fa fa-trash-o"></i>', 'icon-btn danger', 'Delete this document permanently?', '<input type="hidden" name="doc" value="' . h($d['id']) . '">') ?></li>
                             <?php endforeach; ?>
                         </ul><?php endif; ?>
-                        <form method="post" enctype="multipart/form-data" class="form doc-add"><?= csrf_field() ?>
+                        <form method="post" enctype="multipart/form-data" class="form doc-add" id="add-doc" data-aadhaar-upload><?= csrf_field() ?>
                             <input type="hidden" name="action" value="emp_doc_add"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <input type="hidden" name="aadhaar_qr" value=""><input type="hidden" name="qr_support" value="">
                             <label>Add a document (PDF, JPG or PNG)
                                 <select name="type" required><option value="">Document type</option>
                                     <?php foreach ($types as $tk => $tv): if (!empty($tv[2])) continue; ?><option value="<?= $tk ?>"><?= h($tv[0]) ?></option><?php endforeach; ?>
@@ -753,7 +892,7 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                     $acLabel = array('none' => array('No Aadhaar scan yet', 'pending'), 'unsupported' => array('Check manually', 'draft'),
                                      'unreadable' => array('QR not readable', 'submitted'), 'match' => array('Matches the card', 'verified'),
                                      'mismatch' => array('Does not match', 'rejected-hard')); ?>
-                    <section class="card aadhaar-card">
+                    <section class="card aadhaar-card" id="aadhaar-check">
                         <div class="card-head"><h2><i class="fa fa-qrcode"></i> Aadhaar check</h2><span class="pill pill-<?= $acLabel[$ac['status']][1] ?>"><?= $acLabel[$ac['status']][0] ?></span></div>
                         <?php if ($ac['qr']): $q = $ac['qr'];
                             $rows = array(array('Name', isset($ef['full_name']) ? $ef['full_name'] : '', $q['name'], 'full_name'),
@@ -774,8 +913,17 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <?php elseif ($ac['status'] === 'unsupported' || $ac['status'] === 'unreadable'): ?>
                         <p class="hint">The QR code was not read<?= $ac['status'] === 'unsupported' ? ' (the employee&rsquo;s browser cannot scan QR codes)' : '' ?>. Open the Aadhaar file above and compare it with the details by hand.</p>
                         <?php else: ?>
-                        <p class="hint">When the employee uploads their Aadhaar from a phone, the QR code is read and compared with their name, date of birth, gender and Aadhaar number.</p>
+                        <p class="hint">Upload the Aadhaar photo (side with the QR code) under <a href="#add-doc">Add a document</a>, or the employee uploads it from their phone.
+                            The QR code is then compared with the name, date of birth, gender and Aadhaar number.</p>
                         <?php endif; ?>
+                        <?php foreach ($emp['docs'] as $d): if ($d['type'] !== 'aadhaar' || $d['ext'] === 'pdf') continue; ?>
+                        <form method="post" class="rescan"><?= csrf_field() ?>
+                            <input type="hidden" name="action" value="emp_aadhaar_rescan"><input type="hidden" name="id" value="<?= h($emp['id']) ?>">
+                            <input type="hidden" name="doc" value="<?= h($d['id']) ?>"><input type="hidden" name="aadhaar_qr" value=""><input type="hidden" name="qr_support" value="">
+                            <button type="button" class="btn btn-light btn-sm" data-rescan="<?= $base ?>&amp;doc=<?= h($d['id']) ?>" data-type="image/<?= $d['ext'] === 'png' ? 'png' : 'jpeg' ?>"><i class="fa fa-qrcode"></i> Check again</button>
+                            <span class="muted"><?= h($names[$d['id']]) ?></span>
+                        </form>
+                        <?php endforeach; ?>
                     </section>
 
                     <section class="card">
@@ -875,7 +1023,7 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                 <p class="hint">Copy these now and send them to the employee privately. The password is not shown again (you can set a new one on their page).</p>
             </section>
             <?php endif; ?>
-            <details class="card add-emp"<?= (!$emps || $form) ? ' open' : '' ?>>
+            <details class="card add-emp" id="new-employee"<?= (!$emps || $form) ? ' open' : '' ?>>
                 <summary><span><i class="fa fa-user-plus"></i> Create employee login</span><span class="muted">Employees sign in at <b>/employee/</b> to fill the master form</span></summary>
                 <form method="post" action="index.php?view=employees" class="form emp-create" autocomplete="off">
                     <?= csrf_field() ?><input type="hidden" name="action" value="emp_create">
@@ -907,7 +1055,8 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                 <div class="emp-create">
                     <?php if ($report): ?>
                     <ul class="import-report">
-                        <?php foreach ($report[0] as $m): ?><li class="ok"><i class="fa fa-check-circle"></i> <?= h($m) ?></li><?php endforeach; ?>
+                        <?php foreach ($report[0] as $m): ?><li class="ok"><i class="fa fa-check-circle"></i> <?= h($m[0]) ?>
+                            <a href="index.php?view=employees&amp;id=<?= h($m[1]) ?>#add-doc">Add Aadhaar photo to verify &rarr;</a></li><?php endforeach; ?>
                         <?php foreach ($report[1] as $m): ?><li class="err"><i class="fa fa-exclamation-circle"></i> <?= h($m) ?></li><?php endforeach; ?>
                     </ul>
                     <?php endif; ?>
@@ -965,7 +1114,7 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                     <div class="card-head"><h2>Change password</h2></div>
                     <form method="post" action="index.php?view=settings" class="form">
                         <?= csrf_field() ?><input type="hidden" name="action" value="password">
-                        <input type="text" name="user" value="<?= h($config['user']) ?>" autocomplete="username" hidden>
+                        <input type="text" name="user" value="<?= h($me['user']) ?>" autocomplete="username" hidden>
                         <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
                         <label>New password<input type="password" name="pass" required minlength="10" autocomplete="new-password"></label>
                         <label>Confirm new password<input type="password" name="pass2" required minlength="10" autocomplete="new-password"></label>
@@ -981,9 +1130,86 @@ function action_button($action, $id, $label, $class, $confirm = '', $extra = '')
                         <li><i class="fa fa-check"></i> CVs and data files cannot be opened from the web</li>
                         <li><i class="fa fa-check"></i> Every change is protected against forged requests</li>
                     </ul>
+                    <?php if (!empty($me['owner'])): ?>
                     <p class="hint">Forgot your password? In your hosting File Manager delete <code>data/config.json</code>, then open this page to create the account again. Applications, messages and posts are kept.</p>
+                    <?php else: ?>
+                    <p class="hint">Forgot your password? Ask the owner to set a new one for you.</p>
+                    <?php endif; ?>
                 </section>
             </div>
+
+            <?php if (!empty($me['owner'])):
+                $admins = store('admins');
+                $sections = admin_sections();
+                $nf = $form ? $form : array('name' => '', 'user' => '', 'perms' => array());
+                $nl = isset($_SESSION['new_login']) ? $_SESSION['new_login'] : null; unset($_SESSION['new_login']); ?>
+            <?php if ($nl): ?>
+            <section class="card new-login">
+                <div class="card-head"><h2><i class="fa fa-key"></i> Login details for <?= h($nl[0]) ?></h2></div>
+                <div class="login-box">
+                    <div><span>Admin page</span><b><?= h((is_https() ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/') . '/') ?></b></div>
+                    <div><span>Username</span><b><?= h($nl[1]) ?></b></div>
+                    <div><span>Password</span><b><?= h($nl[2]) ?></b></div>
+                </div>
+                <p class="hint">Copy these now and give them to the person privately. The password is not shown again.</p>
+            </section>
+            <?php endif; ?>
+            <section class="card">
+                <div class="card-head"><h2><i class="fa fa-users"></i> Admin users <span class="count"><?= count($admins) + 1 ?></span></h2></div>
+                <ul class="item-list user-list">
+                    <li><span class="thumb"><i class="fa fa-star"></i></span>
+                        <div><strong><?= h($config['user']) ?> <span class="pill pill-verified">Owner</span></strong><span>All sections, can add and manage users</span></div></li>
+                    <?php foreach ($admins as $u): ?>
+                    <li class="<?= empty($u['active']) ? 'is-off' : '' ?>">
+                        <span class="thumb"><i class="fa fa-user"></i></span>
+                        <div><strong><?= h($u['name']) ?> <span class="muted">(<?= h($u['user']) ?>)</span><?= empty($u['active']) ? ' <span class="pill pill-rejected">Disabled</span>' : '' ?></strong>
+                            <span><?= h(implode(', ', array_map(function ($p) use ($sections) { return $sections[$p]; }, $u['perms']))) ?></span></div>
+                        <details class="user-edit">
+                            <summary class="icon-btn" title="Edit"><i class="fa fa-pencil"></i></summary>
+                            <div class="user-edit-box">
+                                <form method="post" action="index.php?view=settings" class="form"><?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="user_perms"><input type="hidden" name="id" value="<?= h($u['id']) ?>">
+                                    <span class="muted">Can open:</span>
+                                    <div class="doc-ticks">
+                                        <?php foreach ($sections as $k => $label): ?><label class="check"><input type="checkbox" name="perms[]" value="<?= $k ?>"<?= in_array($k, $u['perms'], true) ? ' checked' : '' ?>> <?= h($label) ?></label><?php endforeach; ?>
+                                    </div>
+                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa fa-check"></i> Save access</button>
+                                </form>
+                                <form method="post" action="index.php?view=settings" class="form"><?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="user_password"><input type="hidden" name="id" value="<?= h($u['id']) ?>">
+                                    <label>New password<span class="input-with-btn"><input type="password" name="pass" id="pw-<?= h($u['id']) ?>" required minlength="10" autocomplete="new-password">
+                                        <button type="button" class="btn btn-light" data-gen-password="pw-<?= h($u['id']) ?>">Generate</button></span></label>
+                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa fa-key"></i> Set password</button>
+                                </form>
+                                <div class="danger-zone">
+                                    <?= action_button('user_toggle', $u['id'], !empty($u['active']) ? '<i class="fa fa-ban"></i> Disable' : '<i class="fa fa-check"></i> Enable', 'btn btn-light btn-sm') ?>
+                                    <?= action_button('user_delete', $u['id'], '<i class="fa fa-trash-o"></i> Delete user', 'btn btn-danger btn-sm', 'Delete this admin user? They will be signed out.') ?>
+                                </div>
+                            </div>
+                        </details>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+            </section>
+            <details class="card add-emp"<?= $form ? ' open' : '' ?>>
+                <summary><span><i class="fa fa-user-plus"></i> Add admin user</span><span class="muted">Give someone access to only the sections they need</span></summary>
+                <form method="post" action="index.php?view=settings" class="form emp-create" autocomplete="off">
+                    <?= csrf_field() ?><input type="hidden" name="action" value="user_add">
+                    <div class="row-3">
+                        <label>Name *<input name="name" id="new-admin-name" required maxlength="80" value="<?= h($nf['name']) ?>"></label>
+                        <label>Username <span class="muted">(made from the name)</span><input name="username" maxlength="30" pattern="[a-z0-9._\-]{3,30}" data-username-from="new-admin-name" value="<?= h($nf['user']) ?>"></label>
+                        <label>Password *<span class="input-with-btn"><input type="password" name="pass" id="new-admin-pass" required minlength="10" autocomplete="new-password">
+                            <button type="button" class="btn btn-light" data-gen-password="new-admin-pass">Generate</button></span></label>
+                    </div>
+                    <span class="muted">Can open: *</span>
+                    <div class="doc-ticks">
+                        <?php foreach ($sections as $k => $label): ?><label class="check"><input type="checkbox" name="perms[]" value="<?= $k ?>"<?= in_array($k, $nf['perms'], true) ? ' checked' : '' ?>> <?= h($label) ?></label><?php endforeach; ?>
+                    </div>
+                    <p class="hint">Dashboard and their own password are always available. Only you (the owner) can add users or change access.</p>
+                    <button class="btn btn-primary" type="submit"><i class="fa fa-check"></i> Create user</button>
+                </form>
+            </details>
+            <?php endif; ?>
 <?php endif; ?>
         </div>
     </div>

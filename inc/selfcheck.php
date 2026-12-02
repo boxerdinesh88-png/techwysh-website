@@ -62,4 +62,13 @@ $r = emp_aadhaar_result($emp, $wrong);
 ok($r['status'] === 'mismatch' && count($r['issues']) === 4 && isset($r['warnings']['perm_pin']), 'name, DOB, gender and Aadhaar mismatches all reported; PIN only warns');
 ok(in_array('Aadhaar check: ' . $r['issues']['full_name'], emp_missing($emp, $wrong), true), 'mismatch blocks submitting');
 ok(emp_aadhaar_result(array('docs' => array()), $right)['status'] === 'none', 'no scan yet');
+// Admin users: which actions need which section
+require __DIR__ . '/admins.php';
+ok(admin_action_section('emp_req_add') === 'employees' && admin_action_section('app_delete') === 'applications'
+   && admin_action_section('msg_status') === 'messages' && admin_action_section('job_save') === 'jobs'
+   && admin_action_section('post_delete') === 'blog', 'actions map to their section');
+ok(admin_action_section('user_add') === 'owner' && admin_action_section('user_perms') === 'owner', 'user management is owner-only');
+ok(admin_action_section('password') === '' && admin_action_section('logout') === '', 'own password and sign-out open to every user');
+$hr = array('perms' => array('employees'));
+ok(admin_can($hr, 'employees') && !admin_can($hr, 'applications') && admin_can(array('owner' => true, 'perms' => array()), 'blog'), 'section access');
 echo "all passed\n";
