@@ -138,23 +138,6 @@
         });
     });
 
-    // Contact page: the big map switches between offices (Corporate / Ghaziabad).
-    var mapFrame = document.querySelector("[data-map-frame]");
-    Array.prototype.forEach.call(document.querySelectorAll("[data-map-src]"), function (btn, i, all) {
-        btn.addEventListener("click", function () {
-            Array.prototype.forEach.call(all, function (b) { b.classList.toggle("is-active", b === btn); b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
-            if (mapFrame) mapFrame.src = btn.getAttribute("data-map-src");
-            document.querySelector("[data-map-title]").textContent = btn.getAttribute("data-map-name");
-            var text = document.querySelector("[data-map-text]");
-            text.textContent = "";
-            btn.getAttribute("data-map-addr").split("<br>").forEach(function (line, n) { // our own address text, built without innerHTML
-                if (n) text.appendChild(document.createElement("br"));
-                text.appendChild(document.createTextNode(line));
-            });
-            document.querySelector("[data-map-link]").href = btn.getAttribute("data-map-dir");
-        });
-    });
-
     // Thank-you page: greet the visitor by first name (kept by js/contact.js for this tab only, then forgotten).
     var thanksName = document.querySelector("[data-thanks-name]");
     if (thanksName) {
@@ -164,6 +147,72 @@
             sessionStorage.removeItem("tw_contact_name");
         } catch (e) { /* storage blocked: plain "Thank you!" */ }
     }
+
+    // Brochure: any link to brochure.php opens a popup with the short form; after it is sent the PDF shows in the popup.
+    var brochureModal = null, brochureTrigger = null;
+    function brochureLoad() {
+        return fetch("brochure.php?fragment=1", { credentials: "same-origin" })
+            .then(function (r) { if (!r.ok) throw new Error("load"); return r.text(); })
+            .then(function (html) {
+                var body = brochureModal.querySelector(".brochure-modal-body");
+                body.innerHTML = html; // our own template from brochure.php, never visitor input
+                var first = body.querySelector("input[name=name]") || body.querySelector("iframe");
+                if (first) first.focus();
+            });
+    }
+    function brochureClose() {
+        if (!brochureModal || brochureModal.hidden) return;
+        brochureModal.hidden = true;
+        document.body.classList.remove("modal-open");
+        if (brochureTrigger) brochureTrigger.focus();
+    }
+    function brochureOpen(trigger) {
+        brochureTrigger = trigger;
+        if (!brochureModal) {
+            brochureModal = document.createElement("div");
+            brochureModal.className = "brochure-modal";
+            brochureModal.hidden = true;
+            brochureModal.innerHTML = '<div class="brochure-dialog" role="dialog" aria-modal="true" aria-labelledby="brochure-title">'
+                + '<button type="button" class="brochure-close" aria-label="Close"><i class="fa fa-times" aria-hidden="true"></i></button>'
+                + '<div class="brochure-modal-body"><p class="brochure-loading">Loading...</p></div></div>';
+            document.body.appendChild(brochureModal);
+            brochureModal.addEventListener("click", function (e) {
+                if (e.target === brochureModal || (e.target.closest && e.target.closest(".brochure-close"))) brochureClose();
+            });
+            brochureModal.addEventListener("submit", function (e) {
+                var form = e.target.closest && e.target.closest("form[data-brochure-form]");
+                if (!form) return;
+                e.preventDefault();
+                var btn = form.querySelector("button[type=submit]");
+                btn.disabled = true;
+                fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        if (j.ok) return brochureLoad();
+                        var box = form.querySelector(".alert");
+                        if (!box) {
+                            box = document.createElement("div");
+                            box.className = "alert alert-danger";
+                            box.setAttribute("role", "alert");
+                            form.insertBefore(box, form.firstChild);
+                        }
+                        box.textContent = j.error || "Please check the form and try again.";
+                        btn.disabled = false;
+                    })
+                    .catch(function () { window.location.href = "brochure.php"; });
+            });
+            document.addEventListener("keydown", function (e) { if (e.key === "Escape") brochureClose(); });
+        }
+        brochureModal.hidden = false;
+        document.body.classList.add("modal-open");
+        brochureLoad().catch(function () { window.location.href = "brochure.php"; });
+    }
+    document.addEventListener("click", function (e) {
+        var a = e.target.closest && e.target.closest('a[href="brochure.php"]');
+        if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !window.fetch) return;
+        e.preventDefault();
+        brochureOpen(a);
+    });
 
     // No observer (very old browser) = content just stays visible.
     if (!("IntersectionObserver" in window)) return;

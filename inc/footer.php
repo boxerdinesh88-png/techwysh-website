@@ -166,7 +166,7 @@
                                 <p>Techwysh Energy Pvt. Ltd. formed in the year 2013 as Techwysh Services & Solutions 
 
 
-as an Oil & Gas service Provider Company. It is having its office registered in Delhi, 
+as an Oil & Gas service Provider Company. It is having its office registered in Ghaziabad, 
 
 
 India. Techwysh is serving in the field of oil & gas industry operations viz. </p>

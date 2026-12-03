@@ -139,6 +139,7 @@
 
                             <li><a href="blog.php"> Blog</a> </li>
 
+                            <li><a href="brochure.php"> Brochure</a> </li>
                             <li><a href="contact.html"> CONTACT </a> </li>
 
                             <li class="menu-employee"><a href="employee/"> Employee Login</a> </li>

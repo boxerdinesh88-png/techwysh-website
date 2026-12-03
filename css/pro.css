@@ -743,13 +743,6 @@ section.contact-form { padding-bottom: 60px; }
 .pre-footer .contact-details .ft-line { display: block; margin: 0; font-size: 14px; color: #4b5263; font-weight: normal; letter-spacing: 0; }
 .pre-footer .contact-details .ft-line + .ft-line { margin-top: 2px; }
 
-/* ---------- Contact page: big map switches between offices ---------- */
-.map-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 14px; }
-.map-tabs button { padding: 7px 12px; border: 1.5px solid #dfe4ee; border-radius: 99px; background: #fff; color: #0d1b3d; font-size: 12.5px;
-    font-weight: bold; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
-.map-tabs button:hover { border-color: #093eb6; }
-.map-tabs button.is-active { background: #093eb6; border-color: #093eb6; color: #fff; }
-.map-card h3 { margin-top: 0; }
 
 /* ---------- Paragraphs aligned on both sides (justified) on tablets and desktops ---------- */
 @media (min-width: 768px) {
@@ -758,4 +751,92 @@ section.contact-form { padding-bottom: 60px; }
     main .text-center p, .thanks-card p, .form-done p, .chart-empty p, .home-slider p, .page-title p { text-align: center; -webkit-hyphens: manual; hyphens: manual; }
     /* short labels and one-line items are not justified */
     main p.office-city, main p.prod-tags, main .blog-text time, main .md-sign span, main p.msg-privacy, main .fig-label { text-align: left; }
+}
+
+/* style.css hides every <br> on phones; addresses need their line breaks */
+@media (max-width: 767px) { .office br, .pre-footer br, .map-card br { display: inline; } }
+
+/* ---------- Contact page: "Where we are" dotted world map ---------- */
+.presence { padding: 70px 0 80px; background: #fff; overflow: hidden; }
+.presence-head { max-width: 640px; margin: 0 auto 30px; text-align: center; }
+.presence-head h2 { margin: 10px 0 8px; font: bold 32px/1.2 "Roboto Condensed", sans-serif; color: #0d1b3d; text-transform: none; }
+main .presence-head p { margin: 0; font-size: 15px; line-height: 1.6; color: #5d6470; text-align: center; }
+.presence-map { position: relative; max-width: 1140px; margin: 0 auto; }
+.presence-map > img { display: block; width: 100%; height: auto; }
+/* positions are printed by the map generator (Miller projection, 80 N to 58 S) */
+.pin { position: absolute; z-index: 1; width: 0; height: 0; outline: none; }
+.pin:hover, .pin:focus { z-index: 3; }
+.pin-dubai  { left: 65.35%; top: 46.47%; }
+.pin-barmer { left: 69.83%; top: 46.13%; }
+.pin-ncr    { left: 71.44%; top: 44.36%; }
+.pin-assam  { left: 75.81%; top: 45.85%; }
+.pin-tripoli { left: 53.66%; top: 41.56%; }
+.pin-dot { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+    border: 3px solid #093eb6; cursor: pointer; transition: transform .2s; }
+.pin:hover .pin-dot, .pin:focus .pin-dot { transform: scale(1.25); background: #093eb6; box-shadow: 0 0 0 3px #fff; }
+/* a pulse that walks from pin to pin */
+.pin-dot::before { content: ""; position: absolute; left: -12px; top: -12px; width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(9, 62, 182, .25); opacity: 0; animation: pin-pulse 7.5s ease-out infinite; }
+.pin-barmer .pin-dot::before { animation-delay: 1.5s; }
+.pin-dubai .pin-dot::before  { animation-delay: 3s; }
+.pin-assam .pin-dot::before  { animation-delay: 4.5s; }
+.pin-tripoli .pin-dot::before { animation-delay: 6s; }
+@keyframes pin-pulse { 0% { transform: scale(.3); opacity: 0; } 4% { opacity: 1; } 20% { transform: scale(1.5); opacity: 0; } 100% { opacity: 0; } }
+.pin-card { position: absolute; left: 50%; bottom: 20px; width: max-content; max-width: 250px; padding: 10px 14px; border-radius: 8px;
+    background: #fff; border-top: 3px solid #093eb6; box-shadow: 0 12px 30px rgba(13, 27, 61, .16); line-height: 1.35;
+    opacity: 0; visibility: hidden; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s, visibility .2s; }
+.pin-card::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; margin-left: -6px;
+    background: #fff; transform: rotate(45deg); }
+.pin:hover .pin-card, .pin:focus .pin-card { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.presence-map:hover .pin:not(:hover) .pin-card { opacity: 0; visibility: hidden; }  /* one card at a time */
+.pin-card strong { display: block; font: bold 15px "Roboto Condensed", sans-serif; color: #0d1b3d; }
+.pin-card span { display: block; margin-top: 3px; font-size: 12.5px; color: #5d6470; }
+@media (prefers-reduced-motion: reduce) { .pin-dot::before { animation: none; } }
+
+/* every office, under the map */
+.presence-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1140px; margin: 26px auto 0;
+    padding: 0; list-style: none; }
+.presence-list li { position: relative; padding: 16px 16px 16px 58px; border: 1px solid #e6eaf2; border-radius: 10px; background: #fff;
+    line-height: 1.4; transition: border-color .2s, box-shadow .2s; }
+.presence-list li:hover { border-color: #093eb6; box-shadow: 0 10px 26px rgba(13, 27, 61, .08); }
+.presence-list .fa { position: absolute; left: 16px; top: 16px; width: 30px; height: 30px; border-radius: 50%; background: #eef2fb;
+    color: #093eb6; font-size: 15px; line-height: 30px; text-align: center; }
+.presence-list strong { display: block; font: bold 15px "Roboto Condensed", sans-serif; color: #0d1b3d; }
+.presence-list span { display: block; margin-top: 3px; font-size: 13px; color: #5d6470; }
+@media (max-width: 991px) { .presence-list { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 767px) {
+    .presence { padding: 50px 0 56px; }
+    .presence-head h2 { font-size: 26px; }
+    /* phones: zoom in on Africa to Asia so the pins do not sit on top of each other */
+    .presence-map { width: 190%; max-width: none; margin-left: -88%; }
+    .pin-dot { left: -6px; top: -6px; width: 12px; height: 12px; border-width: 2px; }
+    .pin-card { max-width: 190px; }
+}
+@media (max-width: 480px) { .presence-list { grid-template-columns: 1fr; } }
+
+/* ---------- Brochure popup and page ---------- */
+body.modal-open { overflow: hidden; }
+.brochure-modal { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(13, 27, 61, .6); }
+.brochure-modal[hidden] { display: none; }
+.brochure-dialog { position: relative; width: 100%; max-width: 760px; max-height: 92vh; overflow-y: auto; padding: 36px;
+    background: #fff; border-top: 4px solid #ffda44; border-radius: 6px; box-shadow: 0 30px 80px rgba(0, 0, 0, .3); }
+.brochure-close { position: absolute; top: 12px; right: 12px; width: 38px; height: 38px; border: 0; border-radius: 50%;
+    background: #f1f3f8; color: #0d1b3d; font-size: 16px; cursor: pointer; transition: background .2s, color .2s; }
+.brochure-close:hover, .brochure-close:focus { background: #093eb6; color: #fff; }
+.brochure-dialog h2, .brochure-card h2 { margin: 10px 0 8px; font: bold 28px/1.2 "Roboto Condensed", sans-serif; color: #0d1b3d; text-transform: none; }
+.brochure-dialog p, .brochure-card p { margin: 0 0 18px; font-size: 15px; line-height: 1.6; color: #5d6470; }
+main .brochure-card p, main .brochure-dialog p { text-align: left; }
+.brochure-form .apply-form { gap: 14px; margin-top: 8px; }
+.brochure-form .apply-form .btn-lg { justify-self: start; }
+.brochure-ready-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.brochure-ready-head p { margin: 0; }
+.brochure-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.brochure-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
+.brochure-view { display: block; width: 100%; height: 62vh; min-height: 380px; border: 1px solid #e3e6ee; border-radius: 4px; background: #f4f6fb; }
+.brochure-card { max-width: 680px; margin: 0 auto; padding: 36px; background: #fff; border-top: 4px solid #ffda44; border-radius: 4px;
+    box-shadow: 0 18px 50px rgba(13, 27, 61, .08); }
+@media (max-width: 767px) {
+    .brochure-dialog, .brochure-card { padding: 26px 20px; }
+    .brochure-view { min-height: 320px; }
 }
