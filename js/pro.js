@@ -138,6 +138,23 @@
         });
     });
 
+    // Contact page: the big map switches between offices (Corporate / Ghaziabad).
+    var mapFrame = document.querySelector("[data-map-frame]");
+    Array.prototype.forEach.call(document.querySelectorAll("[data-map-src]"), function (btn, i, all) {
+        btn.addEventListener("click", function () {
+            Array.prototype.forEach.call(all, function (b) { b.classList.toggle("is-active", b === btn); b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
+            if (mapFrame) mapFrame.src = btn.getAttribute("data-map-src");
+            document.querySelector("[data-map-title]").textContent = btn.getAttribute("data-map-name");
+            var text = document.querySelector("[data-map-text]");
+            text.textContent = "";
+            btn.getAttribute("data-map-addr").split("<br>").forEach(function (line, n) { // our own address text, built without innerHTML
+                if (n) text.appendChild(document.createElement("br"));
+                text.appendChild(document.createTextNode(line));
+            });
+            document.querySelector("[data-map-link]").href = btn.getAttribute("data-map-dir");
+        });
+    });
+
     // Thank-you page: greet the visitor by first name (kept by js/contact.js for this tab only, then forgotten).
     var thanksName = document.querySelector("[data-thanks-name]");
     if (thanksName) {

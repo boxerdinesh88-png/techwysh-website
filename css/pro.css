@@ -564,12 +564,12 @@ section.home-figures { position: relative; z-index: 5; padding: 0; margin-top: -
 .share a:hover, .share a:focus, .share button:hover, .share button:focus { background: #093eb6; border-color: #093eb6; color: #fff; transform: translateY(-2px); text-decoration: none; }
 .share button.is-copied { background: #12805c; border-color: #12805c; color: #fff; }
 
-/* ---------- Footer offices: Corporate Office featured, the rest in a 2 x 2 grid ---------- */
-.row.pre-footer { display: grid; grid-template-columns: 1.25fr 1fr 1fr; margin: 0; background: #fff; border-top: 4px solid #ffda44;
+/* ---------- Footer offices: six equal boxes, Corporate Office first ---------- */
+.row.pre-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; background: #fff; border-top: 4px solid #ffda44;
     border-radius: 4px; overflow: hidden; box-shadow: 0 24px 50px rgba(6, 16, 41, .22); }
 .row.pre-footer::before, .row.pre-footer::after { display: none; }
 .row.pre-footer > div { width: auto; float: none; padding: 0; min-width: 0; }
-.row.pre-footer > div:nth-child(2) { grid-column: 1; grid-row: 1 / span 2; }  /* Corporate Office */
+.row.pre-footer > div:nth-child(2) { order: -1; }  /* Corporate Office first */
 .row.pre-footer .contact-box,
 .pre-footer > div:nth-child(2n) .contact-box, .pre-footer > div:nth-child(3n) .contact-box,
 .pre-footer > div:nth-child(4) .contact-box, .pre-footer > div:nth-child(5) .contact-box {
@@ -586,20 +586,8 @@ section.home-figures { position: relative; z-index: 5; padding: 0; margin-top: -
 .pre-footer .contact-details a:hover { color: #0d1b3d; text-decoration: none; }
 .pre-footer .contact-details a i.fa { float: none; width: auto; margin: 0 0 0 4px; font-size: 11px; color: inherit; transition: transform .2s; }
 .pre-footer .contact-details a:hover i.fa { transform: translate(2px, -2px); }
-/* the featured Corporate Office */
-.row.pre-footer > div:nth-child(2) .contact-box { flex-direction: column; justify-content: center; padding: 34px 32px; border-left: 0;
-    background: radial-gradient(420px 220px at 100% 0, rgba(255, 218, 68, .18), transparent 60%), linear-gradient(150deg, #0b1f55, #093eb6); }
-.row.pre-footer > div:nth-child(2) .contact-box:hover { background: radial-gradient(420px 220px at 100% 0, rgba(255, 218, 68, .26), transparent 60%), linear-gradient(150deg, #0b1f55, #093eb6); }
-.row.pre-footer > div:nth-child(2) .contact-box > i.fa { width: 48px; height: 48px; font-size: 22px; background: #ffda44; }
-.row.pre-footer > div:nth-child(2) .pre-footer-title { color: #ffda44; font-size: 13px; }
-.row.pre-footer > div:nth-child(2) .pre-footer-title::after { content: "Head office"; margin-left: 10px; padding: 2px 8px; border-radius: 99px;
-    background: rgba(255, 255, 255, .14); color: #fff; font-size: 10px; letter-spacing: 1px; vertical-align: 1px; }
-.row.pre-footer > div:nth-child(2) p { color: rgba(255, 255, 255, .85); font-size: 15px; }
-.row.pre-footer > div:nth-child(2) .contact-details a { color: #ffda44; }
-.row.pre-footer > div:nth-child(2) .contact-details a:hover { color: #fff; }
 @media (max-width: 991px) {
     .row.pre-footer { grid-template-columns: 1fr 1fr; }
-    .row.pre-footer > div:nth-child(2) { grid-column: 1 / -1; grid-row: auto; order: -1; }
 }
 @media (max-width: 560px) {
     .row.pre-footer { grid-template-columns: 1fr; }
@@ -609,12 +597,6 @@ section.home-figures { position: relative; z-index: 5; padding: 0; margin-top: -
 /* ---------- Contact page: directions link + office map ---------- */
 .map-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: bold; color: #093eb6; }
 .map-link i.fa { margin: 0 2px 0 0; }
-.office-map { position: relative; margin-top: 18px; border-radius: 6px; overflow: hidden; border: 1px solid #e3e6ee; }
-.office-map iframe { display: block; width: 100%; height: 260px; border: 0; }
-.office-map span { position: absolute; left: 12px; top: 12px; background: #fff; color: #0d1b3d; font-size: 13px; font-weight: bold;
-    padding: 6px 10px; border-radius: 4px; box-shadow: 0 4px 14px rgba(13, 27, 61, .18); }
-.office-map span i { color: #093eb6; margin-right: 4px; }
-
 /* ---------- Contact page: office cards ---------- */
 .offices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
 .office { position: relative; padding: 20px 20px 18px; background: #fff; border: 1px solid #e3e6ee; border-radius: 6px;
@@ -628,15 +610,7 @@ section.home-figures { position: relative; z-index: 5; padding: 0; margin-top: -
 .office-link .fa { margin-left: 4px; transition: transform .2s; }
 .office-link:hover { color: #0d1b3d; text-decoration: none; }
 .office-link:hover .fa { transform: translateX(4px); }
-.office.is-featured { grid-column: 1 / -1; padding: 24px 26px; border: 0; color: #fff;
-    background: radial-gradient(420px 200px at 100% 0, rgba(255, 218, 68, .2), transparent 60%), linear-gradient(140deg, #0b1f55, #093eb6); }
-.office.is-featured h4 { color: #fff; font-size: 21px; }
-.office.is-featured .office-city { color: #ffda44; }
-.office.is-featured .office-address { color: rgba(255, 255, 255, .85); font-size: 15px; }
-.office.is-featured .office-link { color: #ffda44; }
-.office.is-featured .office-link:hover { color: #fff; }
-.office-tag { position: absolute; right: 18px; top: 18px; padding: 3px 10px; border-radius: 99px; background: rgba(255, 255, 255, .14);
-    font-size: 11px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; }
+.office:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* an odd last card fills the row */
 @media (max-width: 560px) { .offices { grid-template-columns: 1fr; } }
 
 /* ---------- Header: Employee Login ---------- */
@@ -764,3 +738,24 @@ section.contact-form { padding-bottom: 60px; }
 .offices-head p { margin: 0; font-size: 15px; line-height: 1.6; color: #5d6470; }
 .offices-head + .offices { margin-top: 20px; }
 @media (max-width: 560px) { .offices-head h2 { font-size: 24px; } }
+
+/* footer: the sixth box (phone / email) */
+.pre-footer .contact-details .ft-line { display: block; margin: 0; font-size: 14px; color: #4b5263; font-weight: normal; letter-spacing: 0; }
+.pre-footer .contact-details .ft-line + .ft-line { margin-top: 2px; }
+
+/* ---------- Contact page: big map switches between offices ---------- */
+.map-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 14px; }
+.map-tabs button { padding: 7px 12px; border: 1.5px solid #dfe4ee; border-radius: 99px; background: #fff; color: #0d1b3d; font-size: 12.5px;
+    font-weight: bold; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.map-tabs button:hover { border-color: #093eb6; }
+.map-tabs button.is-active { background: #093eb6; border-color: #093eb6; color: #fff; }
+.map-card h3 { margin-top: 0; }
+
+/* ---------- Paragraphs aligned on both sides (justified) on tablets and desktops ---------- */
+@media (min-width: 768px) {
+    main p, footer .about-txt p { text-align: justify; text-justify: inter-word; -webkit-hyphens: auto; hyphens: auto; }
+    /* centred blocks stay centred */
+    main .text-center p, .thanks-card p, .form-done p, .chart-empty p, .home-slider p, .page-title p { text-align: center; -webkit-hyphens: manual; hyphens: manual; }
+    /* short labels and one-line items are not justified */
+    main p.office-city, main p.prod-tags, main .blog-text time, main .md-sign span, main p.msg-privacy, main .fig-label { text-align: left; }
+}
